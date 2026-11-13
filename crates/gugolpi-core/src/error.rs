@@ -50,6 +50,19 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    /// El texto no es un fichero de resultado de GugolPi.
+    #[error("no es un resultado de GugolPi: {0}")]
+    InvalidResult(String),
+
+    /// El fichero de resultado usa un esquema más nuevo que el que entiende esta build.
+    #[error("el resultado usa el esquema {found} y esta build sólo lee hasta el {supported}")]
+    UnsupportedSchema {
+        /// Versión encontrada en el fichero.
+        found: u64,
+        /// Versión máxima que entiende esta build.
+        supported: u32,
+    },
+
     /// Fallo interno que no debería ocurrir (hilo caído, invariante rota).
     #[error("error interno: {0}")]
     Internal(String),

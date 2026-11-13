@@ -3,7 +3,8 @@
 //! `limbs[0]` es la parte entera (menor que [`BASE`]) y `limbs[1..]` las fraccionarias, de mayor
 //! a menor peso: el valor es `Σ limbs[i] · BASE^(−i)`. Todas las operaciones son totales: los
 //! operandos de distinta longitud se completan con ceros y las restas devuelven la diferencia
-//! absoluta junto con el orden.
+//! absoluta junto con el orden. Los desbordamientos de la parte entera no pueden ocurrir con los
+//! valores del AGM (todos menores que 5000) y se señalan en debug.
 
 use std::cmp::Ordering;
 
@@ -18,13 +19,15 @@ pub struct Fixed {
     limbs: Vec<u32>,
 }
 
+#[allow(clippy::len_without_is_empty)] // Siempre hay al menos el limb entero.
 impl Fixed {
-    /// Construye a partir de limbs ya normalizados (cada uno menor que [`BASE`]). Los limbs
-    /// fuera de rango se reducen módulo [`BASE`] para mantener el invariante.
+    /// Construye a partir de limbs ya normalizados (cada uno menor que [`BASE`]). Un limb fuera
+    /// de rango es un error de programación: se señala en debug y se reduce módulo [`BASE`].
     pub fn from_limbs(mut limbs: Vec<u32>) -> Self {
         if limbs.is_empty() {
             limbs.push(0);
         }
+        debug_assert!(limbs.iter().all(|&l| l < BASE), "limb fuera de rango");
         for limb in &mut limbs {
             *limb %= BASE;
         }
@@ -72,11 +75,6 @@ impl Fixed {
         self.limbs.len()
     }
 
-    /// Nunca: siempre hay al menos el limb entero.
-    pub fn is_empty(&self) -> bool {
-        false
-    }
-
     /// `true` si todos los limbs son cero.
     pub fn is_zero(&self) -> bool {
         self.limbs.iter().all(|&l| l == 0)
@@ -119,9 +117,12 @@ impl Fixed {
             if out.len() >= digits {
                 break;
             }
-            let text = format!("{limb:04}");
             let take = (digits - out.len()).min(LIMB_DIGITS);
-            out.push_str(&text[..take]);
+            let mut divisor = BASE / 10;
+            for _ in 0..take {
+                out.push(char::from(b'0' + ((limb / divisor) % 10) as u8));
+                divisor /= 10;
+            }
         }
         while out.len() < digits {
             out.push('0');
@@ -129,8 +130,9 @@ impl Fixed {
         out
     }
 
-    /// Suma. El resultado tiene la longitud del operando más largo; un desbordamiento de la
-    /// parte entera se pierde módulo [`BASE`] (no ocurre con valores menores que 5000).
+    /// Suma. El resultado tiene la longitud del operando más largo. Un desbordamiento de la
+    /// parte entera es un error de programación (no ocurre con valores menores que 5000): se
+    /// señala en debug y se pierde módulo [`BASE`].
     pub fn add(&self, other: &Self) -> Self {
         let len = self.len().max(other.len());
         let mut limbs = vec![0; len];
@@ -140,6 +142,7 @@ impl Fixed {
             limbs[i] = sum % BASE;
             carry = sum / BASE;
         }
+        debug_assert_eq!(carry, 0, "desbordamiento de la parte entera en la suma");
         Self { limbs }
     }
 
@@ -182,8 +185,8 @@ impl Fixed {
         Self { limbs }
     }
 
-    /// Producto por un entero. La parte entera del resultado debe caber en un limb; si no, se
-    /// pierde módulo [`BASE`].
+    /// Producto por un entero. La parte entera del resultado debe caber en un limb; si no, es
+    /// un error de programación que se señala en debug y se pierde módulo [`BASE`].
     pub fn mul_small(&self, factor: u32) -> Self {
         let factor = u64::from(factor);
         let mut limbs = vec![0; self.len()];
@@ -193,6 +196,7 @@ impl Fixed {
             limbs[i] = (cur % u64::from(BASE)) as u32;
             carry = cur / u64::from(BASE);
         }
+        debug_assert_eq!(carry, 0, "desbordamiento de la parte entera en mul_small");
         Self { limbs }
     }
 
@@ -265,6 +269,7 @@ mod tests {
         assert!((x.to_f64() - std::f64::consts::PI).abs() < 1e-12);
         assert_eq!(x.fraction_digits(10), "1415926535");
         assert_eq!(x.fraction_digits(14), "14159265358900");
+        assert_eq!(fx(&[0, 7, 42]).fraction_digits(8), "00070042");
     }
 
     #[test]

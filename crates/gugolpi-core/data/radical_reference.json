@@ -1,0 +1,9 @@
+{
+  "method": "GugolPi radical (score_version 2): suma módulo 2^64 de los bits IEEE 754 de cada raíz de 1..N calculada por newton_sqrt. Regenerar con `gugolpi radical --size <N> --json` si cambia newton_sqrt (y subir SCORE_VERSION).",
+  "sizes": [
+    { "label": "32M", "n": 32000000, "checksum": "9e90bc48e2b78b64" },
+    { "label": "128M", "n": 128000000, "checksum": "78fdc676b5d35ecf" },
+    { "label": "1024M", "n": 1024000000, "checksum": "b96730052fa5752b" },
+    { "label": "4096M", "n": 4096000000, "checksum": "e419daaff2a2bb24" }
+  ]
+}

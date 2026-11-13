@@ -17,9 +17,11 @@ export class SystemView implements View {
             <dt>CPU</dt><dd>${esc(system.cpu_model)}</dd>
             <dt>Núcleos</dt><dd>${system.physical_cores} físicos · ${system.logical_cpus} lógicos</dd>
             <dt>Frecuencia</dt><dd>${system.cpu_frequency_mhz ? `${system.cpu_frequency_mhz} MHz` : "no disponible"}</dd>
+            <dt>Caché L1D</dt><dd>${system.l1d_cache_bytes ? `${Math.round(system.l1d_cache_bytes / 1024)} KB por núcleo` : "no disponible"}</dd>
+            <dt>Hipervisor</dt><dd>${system.hypervisor ? esc(system.hypervisor) : "ninguno detectado"}</dd>
             <dt>Memoria</dt><dd>${esc(fmtBytes(system.total_memory_bytes))} total · ${esc(fmtBytes(system.available_memory_bytes))} disponibles</dd>
             <dt>Sistema</dt><dd>${esc(system.os_name)} ${esc(system.os_version)} (${esc(system.arch)})</dd>
-            <dt>SIMD</dt><dd>${esc(system.simd_level)}</dd>
+            <dt>SIMD disponible</dt><dd>${esc(system.simd_level)} <span class="hint">(la ruta de cálculo es siempre ${esc(tool.simd_level)})</span></dd>
           </dl>
         </div>
         <div class="card"><h2>GugolPi</h2>

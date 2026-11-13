@@ -61,23 +61,46 @@ impl Module {
     /// - Pi: `K` = 1024 dígitos, `M` = 1 048 576, `G` = 2^30; sólo se admiten los tamaños listados.
     /// - Radical: `M` = 1 000 000; además se admite un entero libre (no oficial).
     /// - Zeta: `M` = 10^6, `G` = 10^9; además se admite un entero libre (no oficial).
+    ///
+    /// La oficialidad se decide por el valor, no por cómo se escribió: `32000000` y `32M` son
+    /// el mismo tamaño de Radical y los dos puntúan con la etiqueta canónica `32M`.
     pub fn parse_size(self, text: &str) -> Result<Size> {
-        let trimmed = text.trim();
         let unknown = || Error::UnknownSize {
             text: text.to_owned(),
             module: self,
         };
-        let label = trimmed.to_ascii_uppercase();
-        let listed = self.official_sizes().contains(&label.as_str())
-            || self.extended_sizes().contains(&label.as_str());
-        let official = self.official_sizes().contains(&label.as_str());
+        let value = self
+            .size_value(text)
+            .filter(|&v| v > 0)
+            .ok_or_else(unknown)?;
+        let official = self
+            .official_sizes()
+            .iter()
+            .find(|label| self.size_value(label) == Some(value));
+        let extended = self
+            .extended_sizes()
+            .iter()
+            .find(|label| self.size_value(label) == Some(value));
+        let listed = official.or(extended);
+        if self == Module::Pi && listed.is_none() {
+            return Err(unknown());
+        }
+        Ok(Size {
+            label: listed.map_or_else(|| value.to_string(), |label| (*label).to_owned()),
+            value,
+            official: official.is_some(),
+        })
+    }
 
+    /// Valor numérico de un texto de tamaño con las unidades del módulo, sin validar que esté
+    /// en las listas.
+    fn size_value(self, text: &str) -> Option<u64> {
+        let label = text.trim().to_ascii_uppercase();
         let (kilo, mega, giga) = match self {
             Module::Pi => (1_024, 1_048_576, 1_073_741_824),
             Module::Radical | Module::Zeta => (1_000, 1_000_000, 1_000_000_000),
         };
-
-        let value = if let Some(number) = label.strip_suffix('K') {
+        if let Some(number) = label.strip_suffix('K') {
             parse_scaled(number, kilo)
         } else if let Some(number) = label.strip_suffix('M') {
             parse_scaled(number, mega)
@@ -86,18 +109,6 @@ impl Module {
         } else {
             label.parse::<u64>().ok()
         }
-        .filter(|&v| v > 0)
-        .ok_or_else(unknown)?;
-
-        if self == Module::Pi && !listed {
-            return Err(unknown());
-        }
-        let label = if listed { label } else { value.to_string() };
-        Ok(Size {
-            label,
-            value,
-            official,
-        })
     }
 }
 
@@ -246,27 +257,21 @@ pub struct RadicalOptions {
     pub static_split: bool,
 }
 
-/// Opciones específicas del módulo Pi.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct PiOptions {
-    /// Ruta donde guardar los dígitos (`3.1415…`) al terminar, fuera del tiempo medido.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub save_digits: Option<std::path::PathBuf>,
-}
-
-impl PiOptions {
-    /// `true` si alguna opción altera la carga de trabajo (ninguna, por ahora).
-    pub fn alters_workload(&self) -> bool {
-        false
-    }
-}
-
 impl RadicalOptions {
     /// `true` si alguna opción altera la carga de trabajo.
     pub fn alters_workload(&self) -> bool {
         self.static_split
     }
+}
+
+/// Opciones del módulo Pi que sólo existen en tiempo de ejecución.
+///
+/// No se serializan: no alteran la carga ni describen el run, y una ruta local no debe acabar
+/// en un fichero de resultado que se comparte.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PiOptions {
+    /// Ruta donde guardar los dígitos (`3.1415…`) al terminar, fuera del tiempo medido.
+    pub save_digits: Option<std::path::PathBuf>,
 }
 
 /// Configuración completa de un run.
@@ -282,14 +287,18 @@ pub struct RunConfig {
     /// Hilos en modo multi (ignorado en single).
     #[serde(default)]
     pub threads: Threads,
-    /// Fijar cada hilo a un núcleo.
+    /// Pedir que cada hilo quede fijado a un núcleo. Si el sistema lo concedió lo dice
+    /// `affinity_applied` en el resultado.
     #[serde(default)]
     pub affinity: bool,
+    /// Pedir prioridad alta para los hilos de cálculo. Nunca por defecto; no altera la carga.
+    #[serde(default)]
+    pub high_priority: bool,
     /// Opciones del módulo Radical.
     #[serde(default, skip_serializing_if = "is_default")]
     pub radical: RadicalOptions,
-    /// Opciones del módulo Pi.
-    #[serde(default, skip_serializing_if = "is_default")]
+    /// Opciones de ejecución del módulo Pi (no viajan en el resultado).
+    #[serde(skip)]
     pub pi: PiOptions,
 }
 
@@ -306,6 +315,7 @@ impl RunConfig {
             mode: Mode::Single,
             threads: Threads::Auto,
             affinity: false,
+            high_priority: false,
             radical: RadicalOptions::default(),
             pi: PiOptions::default(),
         })
@@ -321,7 +331,7 @@ impl RunConfig {
 
     /// `true` si el run puntúa oficialmente: tamaño oficial y sin opciones que alteren la carga.
     pub fn is_official(&self) -> bool {
-        self.size.official && !self.radical.alters_workload() && !self.pi.alters_workload()
+        self.size.official && !self.radical.alters_workload()
     }
 }
 
@@ -347,6 +357,19 @@ mod tests {
     fn pi_rejects_unlisted_sizes() {
         assert!(Module::Pi.parse_size("3M").is_err());
         assert!(Module::Pi.parse_size("12345").is_err());
+    }
+
+    #[test]
+    fn pi_accepts_listed_sizes_written_as_integers() {
+        let size = Module::Pi
+            .parse_size("1048576")
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(size.label, "1M");
+        assert!(size.official);
+        let size = Module::Pi
+            .parse_size("1024K")
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(size.label, "1M");
     }
 
     #[test]
@@ -379,6 +402,27 @@ mod tests {
     }
 
     #[test]
+    fn officialness_depends_on_value_not_spelling() {
+        for text in ["32000000", "32000K", "0032M", " 32m "] {
+            let size = Module::Radical
+                .parse_size(text)
+                .unwrap_or_else(|e| panic!("{text}: {e}"));
+            assert_eq!(size.label, "32M", "{text}");
+            assert!(size.official, "{text}");
+        }
+        let size = Module::Zeta
+            .parse_size("1000000000")
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(size.label, "1G");
+        assert!(size.official);
+        let size = Module::Zeta
+            .parse_size("100000000")
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(size.label, "100M");
+        assert!(!size.official, "100M es extendido");
+    }
+
+    #[test]
     fn zeta_sizes() {
         let size = Module::Zeta
             .parse_size("1G")
@@ -400,6 +444,7 @@ mod tests {
         assert!(Module::Radical.parse_size("0").is_err());
         assert!(Module::Zeta.parse_size("abc").is_err());
         assert!(Module::Radical.parse_size("").is_err());
+        assert!(Module::Radical.parse_size("99999999999999999999G").is_err());
     }
 
     #[test]
@@ -413,6 +458,17 @@ mod tests {
         assert!(json.contains("\"threads\":\"8\""));
         let back: RunConfig = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(back, cfg);
+    }
+
+    #[test]
+    fn save_digits_never_reaches_the_json() {
+        let mut cfg = RunConfig::new(Module::Pi, "16K").unwrap_or_else(|e| panic!("{e}"));
+        cfg.pi.save_digits = Some(std::path::PathBuf::from("/home/alguien/secreto.txt"));
+        let json = serde_json::to_string(&cfg).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!json.contains("secreto"));
+        assert!(!json.contains("save_digits"));
+        let back: RunConfig = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(back.pi, PiOptions::default());
     }
 
     #[test]

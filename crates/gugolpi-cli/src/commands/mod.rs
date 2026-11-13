@@ -28,6 +28,16 @@ pub fn apply_run_args(config: &mut RunConfig, args: &RunArgs) {
     config.mode = args.mode;
     config.threads = args.threads;
     config.affinity = args.affinity;
+    config.high_priority = args.high_priority;
+}
+
+/// Opciones de ejecución de un job que no forman parte de su configuración.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct JobOptions {
+    /// Repeticiones medidas.
+    pub repeat: u32,
+    /// Un run previo sin medir.
+    pub warmup: bool,
 }
 
 /// Ejecuta un job `repeat` veces con progreso y resúmenes según las opciones globales.
@@ -35,12 +45,22 @@ pub fn run_job(
     global: &GlobalArgs,
     benchmark: &dyn Benchmark,
     job: &Job,
-    repeat: u32,
+    options: JobOptions,
     system: &SystemInfo,
 ) -> anyhow::Result<Vec<RunResult>> {
     let cancel = CancelToken::new();
+    let repeat = options.repeat.max(1);
     let mut results = Vec::with_capacity(repeat as usize);
     let verbose = !global.quiet && !global.json;
+
+    if options.warmup {
+        if verbose {
+            eprintln!("Calentando con {} (no se mide)…", job.label);
+        }
+        benchmark
+            .run(&job.config, system, &Progress::none(), &cancel)
+            .with_context(|| format!("{} no pudo completarse en el calentamiento", job.label))?;
+    }
 
     for iteration in 1..=repeat {
         if verbose {
@@ -91,7 +111,11 @@ pub fn execute(global: &GlobalArgs, config: RunConfig, args: &RunArgs) -> anyhow
 
     let mut all = Vec::new();
     for job in &jobs {
-        let results = run_job(global, benchmark.as_ref(), job, args.repeat, &system)?;
+        let options = JobOptions {
+            repeat: args.repeat,
+            warmup: args.warmup,
+        };
+        let results = run_job(global, benchmark.as_ref(), job, options, &system)?;
         all.push((job.clone(), results));
     }
 
@@ -108,7 +132,7 @@ pub fn execute(global: &GlobalArgs, config: RunConfig, args: &RunArgs) -> anyhow
 pub fn exit_code_for<'a>(results: impl Iterator<Item = &'a RunResult>) -> ExitCode {
     let mut any_failed = false;
     for r in results {
-        any_failed |= r.verification.status == gugolpi_core::result::VerificationStatus::Failed;
+        any_failed |= r.verification.status == gugolpi_core::VerificationStatus::Failed;
     }
     if any_failed {
         ExitCode::VerificationFailed

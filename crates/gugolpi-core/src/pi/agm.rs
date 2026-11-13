@@ -9,17 +9,28 @@ use crate::progress::{Progress, ProgressEvent};
 use crate::result::LoopTiming;
 use crate::score::{PI_GUARD_LIMBS, pi_loops};
 
-/// Resultado del cálculo de Pi.
+/// Resultado del cálculo de Pi. Los dígitos se quedan en punto fijo: convertirlos a texto es
+/// trabajo del llamador, fuera del tiempo medido ([`PiComputation::decimals`]).
 #[derive(Clone, Debug)]
 pub struct PiComputation {
-    /// Los `digits` primeros decimales (sin el `3.`).
-    pub decimals: String,
+    /// Pi en punto fijo, con limbs de guarda.
+    pi: Fixed,
+    /// Decimales pedidos.
+    digits: usize,
     /// Tiempo de cada loop.
     pub loops: Vec<LoopTiming>,
-    /// Segundos de cálculo (sin la conversión a texto).
+    /// Segundos de cálculo, desde el primer loop hasta la división final incluida. No incluye
+    /// la conversión a texto ni ningún hash.
     pub compute_seconds: f64,
     /// Mayor error de redondeo de la FFT en todo el cálculo.
     pub max_fft_error: f64,
+}
+
+impl PiComputation {
+    /// Los `digits` primeros decimales (sin el `3.`), como texto ASCII.
+    pub fn decimals(&self) -> String {
+        self.pi.fraction_digits(self.digits)
+    }
 }
 
 /// Calcula `digits` decimales de Pi. Emite un [`ProgressEvent::Loop`] por iteración.
@@ -80,7 +91,8 @@ pub fn compute(digits: u64, progress: &Progress, cancel: &CancelToken) -> Result
         )));
     }
     Ok(PiComputation {
-        decimals: pi.fraction_digits(digits_usize),
+        pi,
+        digits: digits_usize,
         loops: loop_timings,
         compute_seconds,
         max_fft_error: m.max_error(),
@@ -97,14 +109,16 @@ mod tests {
     fn first_digits_are_right_for_small_sizes() {
         for &digits in &[16_u64, 100, 1000, 4096] {
             let got = compute(digits, &Progress::none(), &CancelToken::new()).expect("pi");
+            let decimals = got.decimals();
             let checked = (digits as usize).min(PI_100.len());
             assert_eq!(
-                &got.decimals[..checked],
+                &decimals[..checked],
                 &PI_100[..checked],
                 "digits = {digits}"
             );
-            assert_eq!(got.decimals.len(), digits as usize);
+            assert_eq!(decimals.len(), digits as usize);
             assert!(got.max_fft_error < 0.1);
+            assert!(got.compute_seconds >= got.loops.iter().map(|l| l.seconds).sum::<f64>());
         }
     }
 

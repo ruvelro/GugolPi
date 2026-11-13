@@ -1,6 +1,6 @@
 # GugolPi — Especificación
 
-Spec v1.0 · 24 de septiembre de 2026 · Estado: aprobada para arrancar la versión 1.0. Documento vivo: https://claude.ai/code/artifact/09116826-732d-4309-b536-3e9595a46ba3
+Spec v1.1 · 1 de octubre de 2026 · Estado: aprobada para arrancar la versión 1.0; v1.1 incorpora ADR-0007 (una sola ruta de cálculo) y ADR-0008 (qué entra en el tiempo y qué se informa). Documento vivo: https://claude.ai/code/artifact/09116826-732d-4309-b536-3e9595a46ba3
 
 ## 1. Visión y objetivos
 
@@ -90,17 +90,17 @@ La convergencia es cuadrática: cada iteración dobla los dígitos correctos. Es
 
 | Modo | Qué hace | Cifra que se informa | Comparable con SuperPi |
 | --- | --- | --- | --- |
-| Single (por defecto) | 1 hilo, afinidad fija a un núcleo (elegible) | Tiempo total + tiempo por loop | Sí (es el modo oficial) |
+| Single (por defecto) | 1 hilo; afinidad por núcleo opcional (`--affinity`; el resultado dice si el sistema la concedió) | Tiempo total + tiempo por loop | Sí (es el modo oficial) |
 | Multi: instancias (por defecto en multi) | N copias independientes del cálculo, una por hilo, arrancadas a la vez | Tiempo de la más lenta, media, y throughput (dígitos/s agregados) | Con "SuperPi ×N" que usaban los overclockers |
 | Multi: FFT paralela (opción, no oficial) | Un solo cálculo, con la FFT y los bucles de limbs repartidos entre hilos | Tiempo total + escalado (speedup vs. single) | No (cifra nueva de GugolPi) |
 
 **Salida** (igual que SuperPi, ampliada)
 
 - Línea por loop: número de loop, tiempo del loop, tiempo acumulado.
-- Resumen: tamaño, modo, hilos, tiempo total, dígitos/s, resultado de verificación (hash de dígitos vs. referencia embebida), error máximo FFT.
+- Resumen: tamaño, modo, hilos, tiempo total, dígitos/s, resultado de verificación (hash de dígitos vs. referencia embebida), error máximo FFT. El tiempo sólo cubre el cálculo: la conversión de los dígitos a texto, su hash y el fichero ocurren con el cronómetro parado (ADR-0008).
 - Opcional: fichero con los dígitos (formato texto, 100 dígitos por línea) y el fichero de resultado (sección 10).
 
-**Requisitos de memoria**: ≈ 55 bytes por dígito en el motor f64 (67 MB para 1M, 1,8 GB para 32M medidos: el búfer de la FFT de 2^25 puntos y sus tablas de twiddles dominan). El programa comprueba la RAM libre antes de arrancar y rechaza tamaños que no caben.
+**Requisitos de memoria**: ≈ 50 bytes por dígito en el motor f64 (unos 60 MB para 1M y 1,6 GB para 32M: el búfer de la FFT de 2^25 puntos y su tabla de twiddles de n/2 entradas dominan). El programa comprueba la RAM libre antes de arrancar y rechaza tamaños que no caben.
 
 ## 4. Módulo Radical (wPrime)
 
@@ -120,7 +120,7 @@ x_{i+1} = x_i - \frac{x_i^2 - k}{2 x_i}
 
 Todo en double (64 bits), sin usar la instrucción sqrt del procesador: la carga es la cadena de divisiones y multiplicaciones de Newton, que es lo que mide wPrime. El compilador no debe reemplazar el bucle por `sqrt` (se fuerza con operaciones volátiles o barreras).
 
-**Tamaños**: 32M (N = 32 000 000) y 1024M (N = 1 024 000 000), como wPrime. Extensión GugolPi: 128M, 4096M y N libre.
+**Tamaños**: 32M (N = 32 000 000) y 1024M (N = 1 024 000 000), como wPrime. Extensión GugolPi: 128M, 4096M y N libre. En una CPU actual de diez núcleos 32M multi dura menos de medio segundo y queda dominado por el arranque de hilos y el ruido del reloj; se mantiene por compatibilidad, pero la cifra multicore representativa de Radical es 1024M.
 
 **Hilos y reparto**
 
@@ -142,6 +142,7 @@ Todo en double (64 bits), sin usar la instrucción sqrt del procesador: la carga
 
 - Tiempo total (la cifra wPrime), números/s, tiempo por hilo (min, max, media) y desequilibrio.
 - Errores de verificación: número de k fallidos. Cualquier error invalida el run.
+- Checksum determinista (suma módulo 2^64 de los bits de cada raíz) cotejado con la referencia embebida en 32M, 128M, 1024M y 4096M: detecta errores silenciosos que la tolerancia dejaría pasar.
 - Fichero de resultado (sección 10).
 
 **Nota de comparabilidad**: wPrime 1.55 y 2.x no dan cifras comparables entre sí (cambiaron el código). GugolPi fija su propia versión de puntuación (`score_version`) y la sube sólo si cambia algo que afecte al tiempo.
@@ -246,7 +247,7 @@ Todo lo que hace la GUI se puede hacer desde la CLI `gugolpi`, sin ventana, con 
 | `googol` | Modo Gúgol con una o varias cargas | `gugolpi googol pi,primes --duration 2h --max-mem 8G` | 1.2 |
 | `verify` | Comprueba la firma e integridad de un fichero de resultado | `gugolpi verify run-2026-09-24.json` | 1.3 |
 
-**Opciones comunes**: `--mode single|multi`, `--threads N|auto|physical`, `--affinity`, `--repeat N` (informa mejor, media y desviación), `--scaling` (barrido 1, 2, 4 … hilos con tabla de speedup), `--json`, `--quiet`, `--out DIR`. Previstas: `--warmup`, `--engine f64|ntt` (1.3).
+**Opciones comunes**: `--mode single|multi`, `--threads N|auto|physical`, `--affinity`, `--high-priority` (nunca por defecto), `--warmup` (un run previo sin medir), `--repeat N` (informa mejor, media y desviación), `--scaling` (barrido 1, 2, 4 … hilos con tabla de speedup), `--json`, `--quiet`, `--out DIR`. Prevista: `--engine f64|ntt` (1.3).
 
 **Suites** (fichero TOML). Presets incluidos:
 
@@ -287,7 +288,7 @@ Decidido: Rust para todo el núcleo (aritmética, FFT, hilos), una CLI sobre ese
 
 ```mermaid
 flowchart TD
-  GUI[gugolpi-gui<br/>Tauri 2 + Svelte] --> CORE
+  GUI[gugolpi-gui<br/>Tauri 2 + TypeScript] --> CORE
   CLI[gugolpi-cli<br/>clap] --> CORE
   CORE[gugolpi-core<br/>biblioteca Rust]
   CORE --> BIG[bignum: FFT f64, NTT,<br/>Newton sqrt/inv]
@@ -307,7 +308,7 @@ GugolPi/
   Cargo.toml              workspace
   crates/gugolpi-core/    biblioteca: bignum, pi, radical, zeta, googol, sysinfo, result
   crates/gugolpi-cli/     binario `gugolpi`
-  apps/gugolpi-gui/       Tauri 2 + Svelte (1.1)
+  apps/gugolpi-gui/       Tauri 2 + Vite/TypeScript (adelantada a la 1.0)
   suites/                 presets TOML
   docs/adr/               decisiones de arquitectura (ADR)
   .github/workflows/      CI: fmt, clippy, test en Linux, macOS y Windows
@@ -327,11 +328,11 @@ GugolPi/
 
 **Detalles del núcleo que afectan a la medición**
 
-- Un único binario por plataforma con despacho de SIMD en tiempo de ejecución (detecta AVX2/AVX-512/NEON); el nivel usado se guarda en el resultado.
+- Una única ruta de cálculo escalar y portable en todas las máquinas (ADR-0007), como el camino x87 único de SuperPi: dos CPUs hacen exactamente el mismo trabajo. `tool.simd_level` registra la ruta usada (`scalar`) y `system.simd_level` la capacidad de la CPU, sólo informativa. Una ruta SIMD futura sería opcional y no oficial.
 - Reloj monotónico de alta resolución; se mide sólo el cálculo, nunca la E/S ni la conversión de dígitos.
 - Memoria reservada y tocada antes de arrancar el cronómetro (evita fallos de página en el primer loop).
-- Afinidad por hilo con `core_affinity`; en macOS sólo hay pistas (QoS), y se documenta.
-- Prioridad de proceso elevable con opción (`--high-priority`), nunca por defecto.
+- Afinidad por hilo opcional con `core_affinity`; macOS no la permite y el resultado lo refleja en `affinity_applied` (lo pedido y lo concedido van por separado, ADR-0008).
+- Prioridad de los hilos de cálculo elevable con `--high-priority`, nunca por defecto; el resultado dice si el sistema la concedió (`priority_applied`). `--warmup` ejecuta un run previo sin medir.
 
 ## 9. Prácticas de ingeniería
 
@@ -347,7 +348,7 @@ El objetivo es no tener que refactorizar: la API del núcleo se diseña completa
 **Calidad de código**
 
 - `rustfmt` y `clippy` con `-D warnings` y los lints `unwrap_used`, `expect_used`, `panic` y `missing_docs` activados en el núcleo: sin pánicos posibles en biblioteca; los errores son un enum con `thiserror`, y `anyhow` sólo en los binarios.
-- `#![forbid(unsafe_code)]` en todo el workspace salvo el módulo `simd`, que aísla los intrínsecos tras funciones seguras y se prueba contra la versión escalar.
+- `unsafe_code = "deny"` en todo el workspace. El módulo `simd` previsto queda fuera de la 1.0 (ADR-0007); si llega, aislará los intrínsecos tras funciones seguras y se probará contra la versión escalar.
 - Separación estricta: `bignum` no sabe qué es un benchmark; los benchmarks no saben de JSON ni de terminales; la serialización vive en `result`.
 - Sin estado global ni singletons; la configuración se pasa explícita.
 - Dependencias mínimas y auditadas con `cargo deny` (licencias compatibles con MIT y avisos de seguridad).
@@ -373,7 +374,7 @@ Un resultado es válido si el cálculo verifica, el fichero está íntegro y el 
 **Verificación matemática**
 
 - Pi: SHA-256 de los dígitos comparado con una tabla embebida por tamaño (16K a 32M en 1.0), generada una vez con y-cruncher y comprobada contra los dígitos publicados. Además, error máximo de redondeo de la FFT en cada multiplicación.
-- Radical: verificación n² = k en cada valor; cero errores admitidos.
+- Radical: verificación n² = k en cada valor, cero errores admitidos, y checksum determinista de todas las raíces idéntico a la referencia embebida en los tamaños listados.
 - Zeta: π(N) exacto y checksum de 64 bits idéntico a la referencia embebida; cotejo intermedio en cada potencia de 10.
 - Gúgol: cotejos de la sección 6.
 
@@ -382,11 +383,11 @@ Un resultado es válido si el cálculo verifica, el fichero está íntegro y el 
 | Campo | Contenido |
 | --- | --- |
 | `schema_version` | Versión del esquema del fichero |
-| `tool` | Nombre, versión, `score_version`, commit, nivel SIMD usado |
-| `system` | CPU (modelo, núcleos físicos/lógicos, frecuencia base y observada), RAM, SO y versión, hipervisor si se detecta |
-| `test` | Módulo, tamaño, modo, hilos, afinidad, motor, opciones no por defecto |
+| `tool` | Nombre, versión, `score_version`, commit (con sufijo `-dirty` si la build tenía cambios sin commitear), ruta de cálculo usada (`simd_level`, siempre `scalar`) |
+| `system` | CPU (modelo, núcleos físicos/lógicos, frecuencia reportada, caché L1D y SIMD disponible), RAM, SO y versión, hipervisor si se detecta (x86-64 vía CPUID) |
+| `test` | Módulo, tamaño, modo, hilos pedidos y usados, afinidad y prioridad pedidas (`affinity`, `high_priority`) y concedidas (`affinity_applied`, `priority_applied`), opciones que alteran la carga |
 | `timing` | Inicio (UTC), tiempo total, tiempo por loop (Pi) o por hilo (Radical, Zeta), throughput |
-| `verification` | Estado, hash de dígitos o checksum, error FFT máximo, errores contados |
+| `verification` | Estado, motivo legible por máquina (`reason`), hash de dígitos o checksum, error FFT máximo, errores contados, detalle legible |
 | `official` | `true` sólo si motor f64, sin opciones que alteren la carga y verificación correcta |
 | `integrity` | SHA-256 del JSON canónico (1.0); firma Ed25519 con clave embebida (1.3) |
 
@@ -395,7 +396,7 @@ Un resultado es válido si el cálculo verifica, el fichero está íntegro y el 
 **Reglas de comparabilidad**
 
 1. Mismo `score_version`. Se incrementa cuando cambia la FFT, el orden de operaciones, los tamaños o cualquier cosa que mueva los tiempos.
-2. Mismo test, tamaño y modo. "Pi 1M single" es la cifra insignia; "Radical 32M multi" y "Zeta 10G multi" la acompañan.
+2. Mismo test, tamaño y modo; en multi, mismo número de hilos (`compare` agrupa así). "Pi 1M single" es la cifra insignia; "Radical 1024M multi" y "Zeta 10G multi" la acompañan (32M se conserva como cifra clásica de wPrime).
 3. Runs con `official = false` (motor NTT, tamaños extendidos, opciones experimentales) se muestran, pero no entran en rankings ni en `compare` sin `--include-unofficial`.
 4. Con `--repeat`, la cifra que se compara es la mejor de las repeticiones (convención de SuperPi), y se informan media y desviación.
 
@@ -431,6 +432,8 @@ La 1.0 es el núcleo, la CLI y la GUI de escritorio. Gúgol y firma llegan en ve
 - [x] 1.0 sin Gúgol; llega en 1.2.
 - [x] Zeta-LL, modo Legacy, motor NTT y tamaños extendidos: 1.3.
 - [x] Dígitos balanceados en la FFT (ADR-0005) y tamaños de Zeta 1G/10G/100G con 10G de insignia (ADR-0006).
+- [x] Una sola ruta de cálculo escalar en los runs oficiales; sin despacho SIMD (ADR-0007). `score_version` 2 congela el kernel ya optimizado en memoria.
+- [x] El tiempo cubre sólo el cálculo; el resultado distingue lo pedido de lo concedido (ADR-0008).
 
 **Pendiente (no bloquea la 1.0)**
 

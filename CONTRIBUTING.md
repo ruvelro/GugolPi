@@ -8,8 +8,11 @@
 - El núcleo no sabe de terminales ni de JSON bonito: la presentación vive en la CLI o la GUI.
 - Todo lo que mueve los tiempos vive en `gugolpi_core::score` y exige subir `SCORE_VERSION`
   con una entrada en el changelog.
-- `unsafe` sólo en el módulo `simd`, aislado tras funciones seguras y probado contra la versión
-  escalar.
+- Sin `unsafe` en el workspace. Los runs oficiales usan una única ruta escalar (ADR-0007); una
+  ruta SIMD futura iría en un módulo aparte, aislada tras funciones seguras y probada contra la
+  versión escalar.
+- El tiempo medido es sólo cálculo y el resultado distingue lo pedido de lo concedido
+  (ADR-0008).
 
 ## Flujo
 
@@ -24,6 +27,13 @@
 
 ## Tests
 
-- Unitarios junto al código (`#[cfg(test)]`).
-- Integración de la CLI en `crates/gugolpi-cli/tests/`.
-- Tests dorados (dígitos de Pi, π(N), checksums) cuando lleguen los módulos.
+- Unitarios junto al código (`#[cfg(test)]`), incluidos los caminos de verificación fallida y
+  de memoria insuficiente, y propiedades de `bignum` contra `num-bigint` (proptest).
+- Integración de la CLI en `crates/gugolpi-cli/tests/`; el crate de la GUI prueba el historial.
+- Tests dorados: Pi 16K en la suite normal, 256K en el smoke test de CI y Pi 1M marcado
+  `#[ignore]` (lo ejecuta la acción **Nocturna** con `cargo test --release -- --ignored`).
+- Benchmarks de regresión con criterion: `cargo bench -p gugolpi-core`. Un cambio > 5 % exige
+  entrada en el changelog y, si toca la carga, subir `SCORE_VERSION` y regenerar
+  `data/radical_reference.json` con `gugolpi radical --size <N> --json`.
+- La CI comprueba además que el workspace compila con el `rust-version` declarado y que el
+  frontend pasa `tsc`.

@@ -52,6 +52,9 @@ pub enum Command {
 }
 
 /// Opciones compartidas por los módulos de benchmark.
+// Son interruptores de línea de órdenes independientes; un enum por cada uno no los haría más
+// claros.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Args)]
 pub struct RunArgs {
     /// Modo de ejecución.
@@ -62,9 +65,20 @@ pub struct RunArgs {
     #[arg(long, default_value = "auto", value_parser = parse_threads)]
     pub threads: Threads,
 
-    /// Fija cada hilo a un núcleo.
+    /// Pide fijar cada hilo a un núcleo. El resultado dice si el sistema lo concedió
+    /// (`affinity_applied`); macOS no lo permite.
     #[arg(long)]
     pub affinity: bool,
+
+    /// Eleva la prioridad de los hilos de cálculo. Reduce el ruido de otros procesos sin alterar
+    /// la carga; nunca es el valor por defecto.
+    #[arg(long)]
+    pub high_priority: bool,
+
+    /// Ejecuta el test una vez más al principio, sin medir ni guardar, para calentar cachés y
+    /// frecuencia antes de las repeticiones que cuentan.
+    #[arg(long)]
+    pub warmup: bool,
 
     /// Repite cada run N veces e informa mejor, media y desviación.
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
@@ -133,6 +147,10 @@ pub struct SuiteArgs {
     /// Sólo muestra el plan de la suite, sin ejecutar nada.
     #[arg(long)]
     pub dry_run: bool,
+
+    /// Ejecuta cada test una vez más al principio, sin medir, antes de las repeticiones.
+    #[arg(long)]
+    pub warmup: bool,
 }
 
 /// Argumentos de `gugolpi sysinfo`.

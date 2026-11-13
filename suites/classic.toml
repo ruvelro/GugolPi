@@ -1,4 +1,4 @@
-# Las dos cifras de siempre. Requiere el módulo Pi (pendiente en la 1.0).
+# Las dos cifras de siempre: Pi 1M single (SuperPi) y Radical 32M multi (wPrime).
 [suite]
 name = "classic"
 repeat = 1

@@ -1,7 +1,7 @@
 // Vista Ejecutar: elegir módulo y opciones, lanzar, ver progreso y resultado.
 
 import { api } from "../api";
-import { esc, fmtInt } from "../format";
+import { esc, fmtInt, unitLabel } from "../format";
 import type { AppContext, View } from "../main";
 import { sessionState, subscribe } from "../session";
 import type { SessionState } from "../session";
@@ -63,7 +63,8 @@ export class RunView implements View {
             <label class="field">Repeticiones
               <input type="number" name="repeat" min="1" max="20" value="1" />
             </label>
-            <label class="field check"><input type="checkbox" name="affinity" /> Afinidad por núcleo</label>
+            <label class="field check"><input type="checkbox" name="affinity" /> Afinidad por núcleo (si el sistema lo permite)</label>
+            <label class="field check"><input type="checkbox" name="high_priority" /> Prioridad alta</label>
             <label class="field check"><input type="checkbox" name="scaling" /> Barrido de escalado</label>
             ${this.module === "radical" ? `<label class="field check"><input type="checkbox" name="static_split" /> Reparto estático (no puntúa)</label>` : ""}
           </form>
@@ -102,6 +103,7 @@ export class RunView implements View {
       mode: data.get("mode") === "multi" ? "multi" : "single",
       threads: String(data.get("threads") ?? "auto"),
       affinity: data.get("affinity") === "on",
+      high_priority: data.get("high_priority") === "on",
       repeat: Math.max(1, Number(data.get("repeat") ?? 1)),
       static_split: data.get("static_split") === "on",
       scaling: data.get("scaling") === "on",
@@ -139,7 +141,7 @@ export class RunView implements View {
         live.innerHTML = `
           <div><strong>${esc(s.current?.job ?? s.jobs[0] ?? "")}</strong><span class="hint">${esc(which)}</span></div>
           <div class="progress ${indeterminate ? "indeterminate" : ""}"><div style="width:${pct.toFixed(1)}%"></div></div>
-          <div class="hint">${s.phase === "verifying" ? "Verificando…" : s.progress ? `${fmtInt(s.progress.done)} / ${fmtInt(s.progress.total)} ${esc(s.progress.unit)}` : "Preparando…"}</div>
+          <div class="hint">${s.phase === "verifying" ? "Verificando…" : s.progress ? `${fmtInt(s.progress.done)} / ${fmtInt(s.progress.total)} ${esc(unitLabel(s.progress.unit))}` : "Preparando…"}</div>
           <div class="log">${s.loops.map((l) => `Loop ${String(l.index).padStart(2)}: ${l.seconds.toFixed(3).padStart(9)} s  (acumulado ${l.cumulative_seconds.toFixed(3).padStart(9)} s)`).join("\n")}</div>`;
       } else if (s.cancelled) {
         live.innerHTML = `<div class="empty">Ejecución cancelada.</div>`;

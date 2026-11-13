@@ -7,8 +7,6 @@ use gugolpi_core::{CancelToken, SystemInfo};
 
 /// Estado global gestionado por Tauri.
 pub struct AppState {
-    /// Ficha del sistema, recogida al arrancar.
-    pub system: SystemInfo,
     /// Directorio donde se guardan los resultados.
     pub results_dir: PathBuf,
     /// Token de la sesión en curso, si la hay.
@@ -19,10 +17,16 @@ impl AppState {
     /// Estado inicial.
     pub fn new(results_dir: PathBuf) -> Self {
         Self {
-            system: SystemInfo::collect(),
             results_dir,
             cancel: Mutex::new(None),
         }
+    }
+
+    /// Ficha del sistema recogida ahora mismo. Se recoge en cada uso, no al arrancar, para que
+    /// la memoria disponible y el resto de datos de cada resultado sean los del momento del run.
+    #[allow(clippy::unused_self)] // Pasa por el estado para que el origen de la ficha sea único.
+    pub fn system(&self) -> SystemInfo {
+        SystemInfo::collect()
     }
 
     /// Reserva la sesión: falla si ya hay una en curso.

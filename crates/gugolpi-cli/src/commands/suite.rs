@@ -6,7 +6,7 @@ use gugolpi_core::suite::{Job, SuiteFile};
 use gugolpi_core::{RunResult, SystemInfo, benchmark_for};
 
 use crate::cli::{GlobalArgs, SuiteArgs};
-use crate::commands::{exit_code_for, run_job};
+use crate::commands::{JobOptions, exit_code_for, run_job};
 use crate::exit::ExitCode;
 use crate::output;
 
@@ -58,7 +58,11 @@ pub fn run(global: &GlobalArgs, args: &SuiteArgs) -> anyhow::Result<ExitCode> {
     let mut rows: Vec<(Job, Vec<RunResult>)> = Vec::with_capacity(jobs.len());
     for job in &jobs {
         let benchmark = benchmark_for(job.config.module)?;
-        let results = run_job(&per_run_global, benchmark.as_ref(), job, repeat, &system)?;
+        let options = JobOptions {
+            repeat,
+            warmup: args.warmup,
+        };
+        let results = run_job(&per_run_global, benchmark.as_ref(), job, options, &system)?;
         rows.push((job.clone(), results));
     }
 

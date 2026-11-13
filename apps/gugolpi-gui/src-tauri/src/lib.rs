@@ -5,6 +5,7 @@
 //! historial de resultados (los mismos JSON que escribe la CLI).
 
 #![allow(clippy::print_stderr)]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod commands;
 mod history;

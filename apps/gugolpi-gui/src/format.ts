@@ -29,6 +29,18 @@ export function verificationLabel(status: string): string {
   }
 }
 
+/** Nombre en español de una unidad de progreso del núcleo (`digits`, `numbers`). */
+export function unitLabel(unit: string): string {
+  switch (unit) {
+    case "digits":
+      return "dígitos";
+    case "numbers":
+      return "números";
+    default:
+      return unit;
+  }
+}
+
 export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

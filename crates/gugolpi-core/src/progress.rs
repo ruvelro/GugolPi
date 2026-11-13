@@ -6,6 +6,12 @@ use serde::Serialize;
 
 use crate::config::Module;
 
+/// Unidad de trabajo de un módulo, como identificador estable (no se traduce aquí; la CLI y la
+/// GUI lo muestran en su idioma).
+pub const UNIT_DIGITS: &str = "digits";
+/// Unidad de trabajo de Radical y Zeta.
+pub const UNIT_NUMBERS: &str = "numbers";
+
 /// Evento de progreso emitido por un benchmark mientras corre.
 ///
 /// Se serializa con la etiqueta `kind` (`started`, `advanced`, `loop`, `verifying`, `finished`)
@@ -20,7 +26,7 @@ pub enum ProgressEvent {
         module: Module,
         /// Unidades de trabajo totales (números, dígitos, loops…).
         total: u64,
-        /// Nombre de la unidad, para mostrar.
+        /// Identificador de la unidad ([`UNIT_DIGITS`], [`UNIT_NUMBERS`]).
         unit: &'static str,
     },
     /// Trabajo completado hasta ahora.

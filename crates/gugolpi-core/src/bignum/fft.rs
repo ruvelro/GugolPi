@@ -8,28 +8,26 @@ use super::complex::Complex;
 #[derive(Clone, Debug)]
 pub struct FftPlan {
     n: usize,
-    /// Twiddles por etapa, contiguos: la etapa de longitud `L` ocupa `[L/2 - 1, L - 1)` y su
-    /// entrada `k` es `exp(-2πi k / L)`. En total `n - 1` entradas. Así cada etapa lee su tabla
-    /// secuencialmente, también cuando se transforma un tamaño menor que `n`.
+    /// Los `n/2` twiddles de la última etapa: `twiddles[k] = exp(-2πi k / n)`. Una etapa de
+    /// longitud `L` usa `exp(-2πi k / L) = twiddles[k · n/L]`, es decir, la misma tabla con
+    /// paso `n/L`. Así la memoria de twiddles es la mitad de la del búfer de datos.
     twiddles: Vec<Complex>,
 }
 
+#[allow(clippy::len_without_is_empty)] // Un plan nunca está vacío: tiene al menos 2 puntos.
 impl FftPlan {
     /// Crea un plan para `n` puntos. `n` debe ser potencia de dos y ≥ 2; si no, se redondea
     /// hacia arriba a la siguiente potencia de dos (mínimo 2).
     pub fn new(n: usize) -> Self {
         let n = n.max(2).next_power_of_two();
-        let mut twiddles = Vec::with_capacity(n - 1);
-        let mut len = 2;
-        while len <= n {
-            for k in 0..len / 2 {
+        let twiddles = (0..n / 2)
+            .map(|k| {
                 // Ángulo calculado en f64 directamente sobre el índice: error ≈ 1 ulp.
-                let angle = -2.0 * std::f64::consts::PI * (k as f64) / (len as f64);
+                let angle = -2.0 * std::f64::consts::PI * (k as f64) / (n as f64);
                 let (sin, cos) = angle.sin_cos();
-                twiddles.push(Complex::new(cos, sin));
-            }
-            len <<= 1;
-        }
+                Complex::new(cos, sin)
+            })
+            .collect();
         Self { n, twiddles }
     }
 
@@ -38,15 +36,15 @@ impl FftPlan {
         self.n
     }
 
-    /// `true` nunca: un plan tiene al menos 2 puntos. Existe por simetría con `len`.
-    pub fn is_empty(&self) -> bool {
-        false
-    }
-
     /// Transformada directa in situ de `data`, cuya longitud debe ser una potencia de dos no
     /// mayor que `self.len()`: un plan sirve para todos los tamaños menores. Con una longitud
-    /// que no sea potencia de dos sólo se transforma el mayor prefijo que lo sea.
+    /// que no sea potencia de dos (error de programación, señalado en debug) sólo se transforma
+    /// el mayor prefijo que lo sea.
     pub fn forward(&self, data: &mut [Complex]) {
+        debug_assert!(
+            data.len().is_power_of_two() && data.len() <= self.n,
+            "la FFT necesita una potencia de dos no mayor que el plan"
+        );
         let n = prefix_power_of_two(data.len()).min(self.n);
         let data = &mut data[..n];
         bit_reverse_permute(data);
@@ -68,14 +66,18 @@ impl FftPlan {
                 quad[3] = b - d_rot;
             }
         }
-        // Etapas restantes, cada una con su tabla contigua.
+        // Etapas restantes: la tabla de la última etapa leída con paso n/len.
         let mut len = 8;
         while len <= n {
             let half = len / 2;
-            let table = &self.twiddles[half - 1..len - 1];
+            let stride = self.n / len;
             for block in data.chunks_exact_mut(len) {
                 let (lo, hi) = block.split_at_mut(half);
-                for ((l, h), &w) in lo.iter_mut().zip(hi.iter_mut()).zip(table) {
+                for ((l, h), &w) in lo
+                    .iter_mut()
+                    .zip(hi.iter_mut())
+                    .zip(self.twiddles.iter().step_by(stride))
+                {
                     let u = *l;
                     let v = *h * w;
                     *l = u + v;
@@ -211,9 +213,10 @@ mod tests {
     }
 
     #[test]
-    fn plan_rounds_up_to_power_of_two() {
+    fn plan_rounds_up_to_power_of_two_and_stores_half_table() {
         assert_eq!(FftPlan::new(1).len(), 2);
         assert_eq!(FftPlan::new(5).len(), 8);
         assert_eq!(FftPlan::new(1024).len(), 1024);
+        assert_eq!(FftPlan::new(1024).twiddles.len(), 512);
     }
 }

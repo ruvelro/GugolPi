@@ -10,7 +10,9 @@
 use std::thread;
 
 use gugolpi_core::suite::Job;
-use gugolpi_core::{CancelToken, Error, Progress, ProgressEvent, RunResult, benchmark_for};
+use gugolpi_core::{
+    CancelToken, Error, Progress, ProgressEvent, RunResult, SystemInfo, benchmark_for,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -59,18 +61,37 @@ fn emit<T: Serialize + Clone>(app: &AppHandle, name: &str, payload: T) {
     }
 }
 
-/// Lanza la sesión en un hilo. Devuelve error si ya hay una en curso.
-pub fn spawn(app: AppHandle, jobs: Vec<Job>, repeat: u32) -> Result<(), String> {
+/// Lanza la sesión en un hilo con la ficha del sistema recogida para ella. Devuelve error si ya
+/// hay una en curso.
+pub fn spawn(
+    app: &AppHandle,
+    system: SystemInfo,
+    jobs: Vec<Job>,
+    repeat: u32,
+) -> Result<(), String> {
     let repeat = repeat.max(1);
     let cancel = app.state::<AppState>().begin_session()?;
-    thread::Builder::new()
+    let worker_app = app.clone();
+    let spawned = thread::Builder::new()
         .name("gugolpi-session".to_owned())
-        .spawn(move || run_session(&app, &jobs, repeat, &cancel))
-        .map_err(|e| format!("no se pudo crear el hilo de ejecución: {e}"))?;
-    Ok(())
+        .spawn(move || run_session(&worker_app, &system, &jobs, repeat, &cancel));
+    match spawned {
+        Ok(_) => Ok(()),
+        Err(err) => {
+            // Si el hilo no arranca, la sesión no debe quedar reservada para siempre.
+            app.state::<AppState>().end_session();
+            Err(format!("no se pudo crear el hilo de ejecución: {err}"))
+        }
+    }
 }
 
-fn run_session(app: &AppHandle, jobs: &[Job], repeat: u32, cancel: &CancelToken) {
+fn run_session(
+    app: &AppHandle,
+    system: &SystemInfo,
+    jobs: &[Job],
+    repeat: u32,
+    cancel: &CancelToken,
+) {
     let labels: Vec<String> = jobs.iter().map(|j| j.label.clone()).collect();
     emit(
         app,
@@ -124,7 +145,7 @@ fn run_session(app: &AppHandle, jobs: &[Job], repeat: u32, cancel: &CancelToken)
                     }
                 })
             };
-            let outcome = benchmark.run(&job.config, &state.system, &progress, cancel);
+            let outcome = benchmark.run(&job.config, system, &progress, cancel);
             drop(progress);
             let _ = forwarder.join();
             match outcome {

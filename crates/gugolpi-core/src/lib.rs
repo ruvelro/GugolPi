@@ -32,6 +32,7 @@ pub mod result;
 pub mod score;
 pub mod suite;
 pub mod sysinfo;
+pub(crate) mod threads;
 pub mod timeutil;
 pub mod zeta;
 
@@ -39,5 +40,5 @@ pub use benchmark::{Benchmark, CancelToken, benchmark_for};
 pub use config::{Mode, Module, RunConfig, Size, Threads};
 pub use error::{Error, Result};
 pub use progress::{Progress, ProgressEvent};
-pub use result::RunResult;
+pub use result::{RunResult, VerificationReason, VerificationStatus};
 pub use sysinfo::SystemInfo;

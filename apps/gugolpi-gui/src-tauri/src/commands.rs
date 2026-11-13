@@ -67,6 +67,8 @@ pub struct Catalog {
 }
 
 /// Petición de run desde la interfaz.
+// Refleja las casillas del formulario, que son interruptores independientes.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Deserialize)]
 pub struct RunRequest {
     /// Módulo.
@@ -82,6 +84,9 @@ pub struct RunRequest {
     /// Afinidad.
     #[serde(default)]
     pub affinity: bool,
+    /// Prioridad alta para los hilos de cálculo.
+    #[serde(default)]
+    pub high_priority: bool,
     /// Repeticiones.
     #[serde(default = "one")]
     pub repeat: u32,
@@ -113,6 +118,7 @@ impl RunRequest {
             None => Threads::Auto,
         };
         config.affinity = self.affinity;
+        config.high_priority = self.high_priority;
         config.radical = RadicalOptions {
             static_split: self.static_split,
         };
@@ -125,7 +131,7 @@ impl RunRequest {
 #[tauri::command]
 pub fn system_summary(state: State<'_, AppState>) -> SystemSummary {
     SystemSummary {
-        system: state.system.clone(),
+        system: state.system(),
         tool: ToolInfo::current(),
         results_dir: state.results_dir.display().to_string(),
     }
@@ -134,6 +140,7 @@ pub fn system_summary(state: State<'_, AppState>) -> SystemSummary {
 /// Catálogo de módulos y suites para esta máquina.
 #[tauri::command]
 pub fn catalog(state: State<'_, AppState>) -> Result<Catalog, String> {
+    let system = state.system();
     let modules = Module::ALL
         .iter()
         .map(|&m| {
@@ -173,7 +180,7 @@ pub fn catalog(state: State<'_, AppState>) -> Result<Catalog, String> {
         let suite = SuiteFile::preset(name)
             .ok_or_else(|| format!("preset {name} ausente"))?
             .map_err(|e| e.to_string())?;
-        let jobs = suite.jobs(&state.system).map_err(|e| e.to_string())?;
+        let jobs = suite.jobs(&system).map_err(|e| e.to_string())?;
         suites.push(SuiteInfo {
             name: (*name).to_owned(),
             repeat: suite.suite.repeat,
@@ -191,12 +198,13 @@ pub fn start_run(
     request: RunRequest,
 ) -> Result<(), String> {
     let config = request.config()?;
+    let system = state.system();
     let jobs = if request.scaling {
-        scaling_jobs(&config, &state.system)
+        scaling_jobs(&config, &system)
     } else {
         vec![Job::from_config(config)]
     };
-    session::spawn(app, jobs, request.repeat)
+    session::spawn(&app, system, jobs, request.repeat)
 }
 
 /// Lanza una suite (preset) en segundo plano.
@@ -210,8 +218,9 @@ pub fn start_suite(
     let suite = SuiteFile::preset(&name)
         .ok_or_else(|| format!("no existe el preset «{name}»"))?
         .map_err(|e| e.to_string())?;
-    let jobs = suite.jobs(&state.system).map_err(|e| e.to_string())?;
-    session::spawn(app, jobs, repeat.unwrap_or(suite.suite.repeat))
+    let system = state.system();
+    let jobs = suite.jobs(&system).map_err(|e| e.to_string())?;
+    session::spawn(&app, system, jobs, repeat.unwrap_or(suite.suite.repeat))
 }
 
 /// Cancela la sesión en curso.

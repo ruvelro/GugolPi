@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::config::{Module, RunConfig};
-use crate::score::SCORE_VERSION;
+use crate::error::{Error, Result};
+use crate::score::{CODE_PATH, SCORE_VERSION};
 use crate::sysinfo::SystemInfo;
 
 /// Versión del esquema del fichero de resultado. Sube sólo con cambios incompatibles.
@@ -54,10 +55,42 @@ impl RunResult {
         }
     }
 
+    /// Lee uno o varios resultados de un texto JSON (un objeto o una lista de objetos),
+    /// comprobando antes que el esquema sea uno que esta build entienda.
+    pub fn parse_json(text: &str) -> Result<Vec<RunResult>> {
+        let value: serde_json::Value =
+            serde_json::from_str(text).map_err(|e| Error::InvalidResult(e.to_string()))?;
+        let items: Vec<serde_json::Value> = match value {
+            serde_json::Value::Array(items) => items,
+            object @ serde_json::Value::Object(_) => vec![object],
+            _ => {
+                return Err(Error::InvalidResult(
+                    "se esperaba un objeto o una lista".to_owned(),
+                ));
+            }
+        };
+        items
+            .into_iter()
+            .map(|item| {
+                let found = item
+                    .get("schema_version")
+                    .and_then(serde_json::Value::as_u64)
+                    .ok_or_else(|| Error::InvalidResult("falta schema_version".to_owned()))?;
+                if found > u64::from(SCHEMA_VERSION) {
+                    return Err(Error::UnsupportedSchema {
+                        found,
+                        supported: SCHEMA_VERSION,
+                    });
+                }
+                serde_json::from_value(item).map_err(|e| Error::InvalidResult(e.to_string()))
+            })
+            .collect()
+    }
+
     /// Guarda el resultado como JSON legible en `dir` con un nombre único
     /// (`<módulo>-<tamaño>-<modo>-<inicio UTC>[-n].json`) y devuelve la ruta.
-    pub fn save_to_dir(&self, dir: &std::path::Path) -> crate::error::Result<std::path::PathBuf> {
-        let io = |path: &std::path::Path, source| crate::error::Error::Io {
+    pub fn save_to_dir(&self, dir: &std::path::Path) -> Result<std::path::PathBuf> {
+        let io = |path: &std::path::Path, source| Error::Io {
             path: path.display().to_string(),
             source,
         };
@@ -72,7 +105,7 @@ impl RunResult {
             counter += 1;
         }
         let json = serde_json::to_string_pretty(self)
-            .map_err(|e| crate::error::Error::Internal(format!("no se pudo serializar: {e}")))?;
+            .map_err(|e| Error::Internal(format!("no se pudo serializar: {e}")))?;
         std::fs::write(&path, json).map_err(|e| io(&path, e))?;
         Ok(path)
     }
@@ -105,9 +138,11 @@ pub struct ToolInfo {
     pub version: String,
     /// Versión de puntuación ([`SCORE_VERSION`]).
     pub score_version: u32,
-    /// Commit de git de la build, o `unknown`.
+    /// Commit de git de la build (con sufijo `-dirty` si había cambios sin commitear), o
+    /// `unknown`.
     pub commit: String,
-    /// Nivel SIMD detectado en tiempo de ejecución.
+    /// Ruta de cálculo usada ([`CODE_PATH`]). Siempre `scalar` en esta versión; la capacidad
+    /// SIMD de la CPU va aparte, en `system.simd_level`.
     pub simd_level: String,
 }
 
@@ -119,7 +154,7 @@ impl ToolInfo {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             score_version: SCORE_VERSION,
             commit: env!("GUGOLPI_COMMIT").to_owned(),
-            simd_level: crate::sysinfo::simd_level().to_owned(),
+            simd_level: CODE_PATH.to_owned(),
         }
     }
 }
@@ -132,9 +167,26 @@ pub struct TestInfo {
     pub config: RunConfig,
     /// Hilos realmente usados.
     pub threads_used: usize,
+    /// `true` si se pidió afinidad y el sistema fijó todos los hilos a un núcleo.
+    #[serde(default)]
+    pub affinity_applied: bool,
+    /// `true` si se pidió prioridad alta y el sistema la concedió a todos los hilos.
+    #[serde(default)]
+    pub priority_applied: bool,
 }
 
-/// Tiempos medidos. Sólo se cronometra el cálculo, nunca la E/S.
+/// Lo que ocurrió de verdad con los hilos de un run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Execution {
+    /// Hilos usados.
+    pub threads_used: usize,
+    /// Afinidad concedida a todos los hilos.
+    pub affinity_applied: bool,
+    /// Prioridad alta concedida a todos los hilos.
+    pub priority_applied: bool,
+}
+
+/// Tiempos medidos. Sólo se cronometra el cálculo, nunca la E/S ni la conversión de dígitos.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Timing {
     /// Instante de inicio en UTC, RFC 3339.
@@ -198,6 +250,28 @@ pub enum VerificationStatus {
     Unverified,
 }
 
+/// Motivo, legible por máquina, de una verificación fallida o sin referencia. El texto para
+/// humanos va en `detail`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum VerificationReason {
+    /// El hash de los dígitos (Pi) no coincide con la referencia.
+    DigestMismatch,
+    /// El error de redondeo de la FFT superó el límite (Pi).
+    FftRounding,
+    /// Algún valor no cumplió la tolerancia `x² = k` (Radical).
+    ToleranceErrors,
+    /// Los hilos no cubrieron el rango completo (Radical).
+    IncompleteRange,
+    /// π(N) o la suma de primos no coincide con la referencia (Zeta).
+    CountMismatch,
+    /// El checksum determinista no coincide con la referencia (Radical).
+    ChecksumMismatch,
+    /// No hay referencia embebida para este tamaño.
+    NoReference,
+}
+
 /// Verificación matemática del run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Verification {
@@ -211,15 +285,47 @@ pub struct Verification {
     /// Error máximo de redondeo de la FFT (sólo Pi).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_fft_error: Option<f64>,
-    /// Explicación legible cuando falla.
+    /// Motivo legible por máquina cuando no es `passed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<VerificationReason>,
+    /// Explicación legible cuando falla o no hay referencia.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
 
 impl Verification {
+    /// Verificación correcta sin más datos.
+    pub(crate) fn passed(digest: Option<String>) -> Self {
+        Self {
+            status: VerificationStatus::Passed,
+            errors: 0,
+            digest,
+            max_fft_error: None,
+            reason: None,
+            detail: None,
+        }
+    }
+
     /// `true` si la verificación pasó.
-    pub fn passed(&self) -> bool {
+    pub fn is_passed(&self) -> bool {
         self.status == VerificationStatus::Passed
+    }
+
+    /// Marca la verificación como fallida con motivo y texto.
+    pub(crate) fn fail(&mut self, reason: VerificationReason, errors: u64, detail: String) {
+        self.status = VerificationStatus::Failed;
+        self.errors += errors;
+        self.reason = Some(reason);
+        self.detail = Some(detail);
+    }
+
+    /// Marca la verificación como sin referencia (sólo si no ha fallado ya).
+    pub(crate) fn unverified(&mut self, detail: String) {
+        if self.status != VerificationStatus::Failed {
+            self.status = VerificationStatus::Unverified;
+            self.reason = Some(VerificationReason::NoReference);
+            self.detail = Some(detail);
+        }
     }
 }
 
@@ -227,18 +333,20 @@ impl Verification {
 pub(crate) fn build_sealed(
     config: &RunConfig,
     system: &SystemInfo,
-    threads_used: usize,
+    execution: Execution,
     timing: Timing,
     verification: Verification,
 ) -> RunResult {
-    let official = config.is_official() && verification.passed();
+    let official = config.is_official() && verification.is_passed();
     let mut result = RunResult {
         schema_version: SCHEMA_VERSION,
         tool: ToolInfo::current(),
         system: system.clone(),
         test: TestInfo {
             config: config.clone(),
-            threads_used,
+            threads_used: execution.threads_used,
+            affinity_applied: execution.affinity_applied,
+            priority_applied: execution.priority_applied,
         },
         timing,
         verification,
@@ -272,14 +380,17 @@ mod tests {
             throughput: 1.0,
             throughput_unit: "numbers/s".to_owned(),
         };
-        let verification = Verification {
-            status: VerificationStatus::Passed,
-            errors: 0,
-            digest: Some("00".to_owned()),
-            max_fft_error: None,
-            detail: None,
+        let execution = Execution {
+            threads_used: 2,
+            ..Execution::default()
         };
-        build_sealed(&config, &SystemInfo::placeholder(), 2, timing, verification)
+        build_sealed(
+            &config,
+            &SystemInfo::placeholder(),
+            execution,
+            timing,
+            Verification::passed(Some("00".to_owned())),
+        )
     }
 
     #[test]
@@ -290,6 +401,7 @@ mod tests {
         let back: RunResult = serde_json::from_str(&json).expect("parse");
         assert_eq!(back, result);
         assert!(back.integrity_ok());
+        assert_eq!(result.tool.simd_level, "scalar");
     }
 
     #[test]
@@ -324,16 +436,66 @@ mod tests {
     fn official_requires_passing_verification() {
         let mut result = sample();
         assert!(result.official);
-        result.verification.status = VerificationStatus::Failed;
+        result.verification.fail(
+            VerificationReason::ToleranceErrors,
+            3,
+            "tres raíces mal".to_owned(),
+        );
         let config = result.test.config.clone();
         let rebuilt = build_sealed(
             &config,
             &result.system,
-            2,
+            Execution::default(),
             result.timing.clone(),
             result.verification.clone(),
         );
         assert!(!rebuilt.official);
+        assert_eq!(
+            rebuilt.verification.reason,
+            Some(VerificationReason::ToleranceErrors)
+        );
+        assert_eq!(rebuilt.verification.errors, 3);
+    }
+
+    #[test]
+    fn unverified_does_not_override_failed() {
+        let mut v = Verification::passed(None);
+        v.fail(VerificationReason::DigestMismatch, 1, "x".to_owned());
+        v.unverified("y".to_owned());
+        assert_eq!(v.status, VerificationStatus::Failed);
+        assert_eq!(v.reason, Some(VerificationReason::DigestMismatch));
+    }
+
+    #[test]
+    fn parse_json_accepts_object_and_list() {
+        let result = sample();
+        let one = serde_json::to_string(&result).expect("json");
+        let many = serde_json::to_string(&vec![result.clone(), result.clone()]).expect("json");
+        assert_eq!(RunResult::parse_json(&one).expect("one").len(), 1);
+        assert_eq!(RunResult::parse_json(&many).expect("many").len(), 2);
+        assert_eq!(RunResult::parse_json(&one).expect("one")[0], result);
+    }
+
+    #[test]
+    fn parse_json_rejects_newer_schema_and_garbage() {
+        let mut value: serde_json::Value = serde_json::to_value(sample()).expect("value");
+        value["schema_version"] = serde_json::json!(99);
+        let err = RunResult::parse_json(&value.to_string()).expect_err("esquema futuro");
+        assert!(matches!(
+            err,
+            Error::UnsupportedSchema {
+                found: 99,
+                supported: SCHEMA_VERSION
+            }
+        ));
+        assert!(matches!(
+            RunResult::parse_json("{\"hola\": 1}"),
+            Err(Error::InvalidResult(_))
+        ));
+        assert!(matches!(
+            RunResult::parse_json("42"),
+            Err(Error::InvalidResult(_))
+        ));
     }
 
     #[test]

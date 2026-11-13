@@ -13,14 +13,17 @@ use super::fft::FftPlan;
 use super::fixed::{BASE, Fixed};
 use crate::error::{Error, Result};
 
-/// Multiplicador con plan de FFT y búfer reutilizables.
+/// Multiplicador con plan de FFT y búferes reutilizables.
 ///
 /// Guarda un único plan, el del mayor tamaño visto: su tabla de twiddles sirve para todos los
-/// tamaños menores, así que la memoria de twiddles es la de una sola transformada.
+/// tamaños menores. Los búferes de dígitos balanceados y de la transformada se reutilizan entre
+/// llamadas, así que en régimen estacionario una multiplicación sólo reserva el resultado.
 #[derive(Debug, Default)]
 pub struct Multiplier {
     plan: Option<FftPlan>,
     buf: Vec<Complex>,
+    a_digits: Vec<i32>,
+    b_digits: Vec<i32>,
     max_error: f64,
 }
 
@@ -48,40 +51,37 @@ impl Multiplier {
 
     fn product(&mut self, a: &Fixed, b: Option<&Fixed>, len: usize) -> Result<Fixed> {
         let len = len.max(1);
-        let a_op = Operand::balanced(a.limbs(), len);
-        let b_op = match b {
-            Some(b) => Operand::balanced(b.limbs(), len),
-            None => a_op.clone(),
-        };
-        if a_op.digits.is_empty() || b_op.digits.is_empty() {
+        let Some(a_offset) = balance_into(a.limbs(), len, &mut self.a_digits) else {
             return Ok(Fixed::zero(len));
-        }
-        let conv_len = a_op.digits.len() + b_op.digits.len() - 1;
+        };
+        let (b_digits, b_offset) = match b {
+            Some(b) => {
+                let Some(offset) = balance_into(b.limbs(), len, &mut self.b_digits) else {
+                    return Ok(Fixed::zero(len));
+                };
+                (self.b_digits.as_slice(), offset)
+            }
+            None => (self.a_digits.as_slice(), a_offset),
+        };
+        let a_digits = self.a_digits.as_slice();
+        let conv_len = a_digits.len() + b_digits.len() - 1;
         let n = conv_len.next_power_of_two().max(2);
 
-        let Self {
-            plan,
-            buf,
-            max_error,
-        } = self;
-        if plan.as_ref().is_none_or(|p| p.len() < n) {
-            *plan = Some(FftPlan::new(n));
+        let plan = self.plan.get_or_insert_with(|| FftPlan::new(n));
+        if plan.len() < n {
+            *plan = FftPlan::new(n);
         }
-        let Some(plan) = plan.as_ref() else {
-            return Err(Error::Internal("sin plan de FFT".to_owned()));
-        };
 
+        let buf = &mut self.buf;
         buf.clear();
         buf.resize(n, Complex::default());
-        let packed = a_op.digits.len().max(b_op.digits.len());
-        for (i, slot) in buf.iter_mut().enumerate().take(packed) {
-            let re = a_op.digits.get(i).copied().map_or(0.0, f64::from);
-            let im = if b.is_some() {
-                b_op.digits.get(i).copied().map_or(0.0, f64::from)
-            } else {
-                0.0
-            };
-            *slot = Complex::new(re, im);
+        for (slot, &re) in buf.iter_mut().zip(a_digits) {
+            slot.re = f64::from(re);
+        }
+        if b.is_some() {
+            for (slot, &im) in buf.iter_mut().zip(b_digits) {
+                slot.im = f64::from(im);
+            }
         }
         plan.forward(buf);
         if b.is_some() {
@@ -93,90 +93,80 @@ impl Multiplier {
         }
         plan.inverse(buf);
 
-        // Redondeo, error y acarreo con signo desde el limb menos significativo.
+        // Redondeo, error y acarreo con signo desde el coeficiente menos significativo, escrito
+        // directamente en su limb: el coeficiente `k` pesa BASE^-(shift + k + 1) y el acarreo
+        // final BASE^-shift.
         let base = i64::from(BASE);
-        let mut out = vec![0_u32; conv_len + 1];
+        let shift = a_offset + b_offset - 1;
+        let mut limbs = vec![0_u32; len];
         let mut carry = 0_i64;
         let mut worst = 0.0_f64;
-        for k in (0..conv_len).rev() {
-            let c = buf[k].re;
-            let rounded = c.round();
-            worst = worst.max((c - rounded).abs());
-            let value = rounded as i64 + carry;
-            out[k + 1] = value.rem_euclid(base) as u32;
-            carry = value.div_euclid(base);
-        }
-        *max_error = max_error.max(worst);
-        if !(0..base).contains(&carry) {
-            return Err(Error::Internal(
-                "desbordamiento en la multiplicación".to_owned(),
-            ));
-        }
-        out[0] = carry as u32;
-
-        // `out[m]` pesa BASE^-(offset_a + offset_b - 1 + m).
-        let shift = a_op.offset + b_op.offset - 1;
-        let mut limbs = vec![0_u32; len];
-        for (m, &value) in out.iter().enumerate() {
-            let j = shift + m.cast_signed();
-            if j < 0 {
+        let mut place = |position: isize, value: u32| -> Result<()> {
+            if position < 0 {
                 if value != 0 {
                     return Err(Error::Internal(
                         "la parte entera del producto no cabe en un limb".to_owned(),
                     ));
                 }
-            } else if (j as usize) < len {
-                limbs[j as usize] = value;
+            } else if let Some(slot) = limbs.get_mut(position as usize) {
+                *slot = value;
             }
+            Ok(())
+        };
+        for k in (0..conv_len).rev() {
+            let c = buf[k].re;
+            let rounded = c.round();
+            worst = worst.max((c - rounded).abs());
+            let value = rounded as i64 + carry;
+            place(shift + k.cast_signed() + 1, value.rem_euclid(base) as u32)?;
+            carry = value.div_euclid(base);
         }
+        self.max_error = self.max_error.max(worst);
+        if !(0..base).contains(&carry) {
+            return Err(Error::Internal(
+                "desbordamiento en la multiplicación".to_owned(),
+            ));
+        }
+        place(shift, carry as u32)?;
         Ok(Fixed::from_limbs(limbs))
     }
 }
 
-/// Operando en dígitos balanceados: cada dígito está en `[-BASE/2, BASE/2)` y el valor es
-/// `Σ digits[i] · BASE^-(offset + i)`. Con dígitos balanceados los coeficientes de la convolución
-/// se cancelan en vez de acumularse, y el error de redondeo de la FFT baja varios órdenes de
-/// magnitud respecto a los dígitos en `[0, BASE)`.
-#[derive(Clone, Debug)]
-struct Operand {
-    digits: Vec<i32>,
-    offset: isize,
-}
-
-impl Operand {
-    /// Trunca a `len` limbs, balancea y elimina ceros iniciales y finales.
-    fn balanced(limbs: &[u32], len: usize) -> Self {
-        let slice = &limbs[..limbs.len().min(len)];
-        let half = (BASE / 2).cast_signed();
-        let base = BASE.cast_signed();
-        // `extended[0]` recoge el acarreo que sale por arriba; pesa BASE^1.
-        let mut extended = vec![0_i32; slice.len() + 1];
-        let mut carry = 0_i32;
-        for i in (0..slice.len()).rev() {
-            let mut d = slice[i].cast_signed() + carry;
-            if d >= half {
-                d -= base;
-                carry = 1;
-            } else {
-                carry = 0;
-            }
-            extended[i + 1] = d;
+/// Convierte los `len` primeros limbs a dígitos balanceados en `[-BASE/2, BASE/2)`, sin ceros
+/// iniciales ni finales, y los deja en `out`. Devuelve el `offset` tal que el valor es
+/// `Σ out[i] · BASE^-(offset + i)`, o `None` si el número es cero.
+///
+/// Con dígitos balanceados los coeficientes de la convolución se cancelan en vez de acumularse,
+/// y el error de redondeo de la FFT baja varios órdenes de magnitud respecto a los dígitos en
+/// `[0, BASE)` (ADR-0005).
+fn balance_into(limbs: &[u32], len: usize, out: &mut Vec<i32>) -> Option<isize> {
+    let slice = &limbs[..limbs.len().min(len)];
+    let half = (BASE / 2).cast_signed();
+    let base = BASE.cast_signed();
+    // `out[0]` recoge el acarreo que sale por arriba; pesa BASE^1.
+    out.clear();
+    out.resize(slice.len() + 1, 0);
+    let mut carry = 0_i32;
+    for i in (0..slice.len()).rev() {
+        let mut d = slice[i].cast_signed() + carry;
+        if d >= half {
+            d -= base;
+            carry = 1;
+        } else {
+            carry = 0;
         }
-        extended[0] = carry;
-        let leading = extended.iter().take_while(|&&d| d == 0).count();
-        if leading == extended.len() {
-            return Self {
-                digits: Vec::new(),
-                offset: 0,
-            };
-        }
-        let trailing = extended.iter().rev().take_while(|&&d| d == 0).count();
-        let digits = extended[leading..extended.len() - trailing].to_vec();
-        Self {
-            digits,
-            offset: leading.cast_signed() - 1,
-        }
+        out[i + 1] = d;
     }
+    out[0] = carry;
+    let leading = out.iter().take_while(|&&d| d == 0).count();
+    if leading == out.len() {
+        out.clear();
+        return None;
+    }
+    let trailing = out.iter().rev().take_while(|&&d| d == 0).count();
+    out.truncate(out.len() - trailing);
+    out.drain(..leading);
+    Some(leading.cast_signed() - 1)
 }
 
 /// Separa los espectros de las dos secuencias reales empaquetadas y deja su producto en `buf`.
@@ -197,6 +187,8 @@ fn pointwise_two_for_one(buf: &mut [Complex]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use num_bigint::BigUint;
+    use proptest::prelude::*;
 
     fn schoolbook(a: &[u32], b: &[u32]) -> Vec<u32> {
         // Producto exacto de dos números de punto fijo con la misma convención de limbs.
@@ -266,19 +258,24 @@ mod tests {
         let two = Fixed::from_u32(2, 3);
         let half = Fixed::from_limbs(vec![0, 5000, 0]);
         assert_eq!(m.mul(&two, &half, 3).expect("mul").limbs(), &[1, 0, 0]);
+        // Multiplicar por cero da cero con la longitud pedida.
+        assert_eq!(
+            m.mul(&two, &Fixed::zero(2), 3).expect("mul"),
+            Fixed::zero(3)
+        );
     }
 
     #[test]
     fn balanced_operand_preserves_value() {
+        let mut out = Vec::new();
         // 1.9999 → dígitos balanceados [2, -1] con offset 0.
-        let op = Operand::balanced(&[1, 9999], 2);
-        assert_eq!(op.digits, vec![2, -1]);
-        assert_eq!(op.offset, 0);
+        assert_eq!(balance_into(&[1, 9999], 2, &mut out), Some(0));
+        assert_eq!(out, vec![2, -1]);
         // 0.0000 5000 → [0, 0, 5000] → balanceado [0, 1, -5000] → [1, -5000] con offset 1.
-        let op = Operand::balanced(&[0, 0, 5000], 3);
-        assert_eq!(op.digits, vec![1, -5000]);
-        assert_eq!(op.offset, 1);
-        assert!(Operand::balanced(&[0, 0, 0], 3).digits.is_empty());
+        assert_eq!(balance_into(&[0, 0, 5000], 3, &mut out), Some(1));
+        assert_eq!(out, vec![1, -5000]);
+        assert_eq!(balance_into(&[0, 0, 0], 3, &mut out), None);
+        assert!(out.is_empty());
     }
 
     #[test]
@@ -295,5 +292,50 @@ mod tests {
         let got = m.mul(&a, &a, 2).expect("mul");
         // Sólo se usan [1, 5000]: 1.5² = 2.25.
         assert_eq!(got.limbs(), &[2, 2500]);
+    }
+
+    /// Valor entero `Σ limbs[i] · BASE^(len-1-i)` para comparar con `num-bigint`.
+    fn to_biguint(limbs: &[u32]) -> BigUint {
+        limbs.iter().fold(BigUint::ZERO, |acc, &l| acc * BASE + l)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        /// El producto truncado coincide con el de `num-bigint` en todos los limbs conservados.
+        #[test]
+        fn product_matches_num_bigint(
+            a in proptest::collection::vec(0_u32..BASE, 1..200),
+            b in proptest::collection::vec(0_u32..BASE, 1..200),
+            small_int in 0_u32..70,
+        ) {
+            let len = a.len().max(b.len());
+            let mut a = a;
+            let mut b = b;
+            a.resize(len, 0);
+            b.resize(len, 0);
+            // Parte entera pequeña para que el producto quepa en un limb (70² < 10^4).
+            a[0] = small_int;
+            b[0] = small_int / 2;
+            let exact = to_biguint(&a) * to_biguint(&b);
+            // El producto exacto en limbs base 10^4, de mayor a menor peso, con 2·len − 1 limbs
+            // (el primero pesa BASE^(len−1)·BASE^(len−1) relativo a la escala de los operandos).
+            let total = 2 * len - 1;
+            let decimal = exact.to_string();
+            let padded = format!("{decimal:0>width$}", width = total * 4);
+            let digits: Vec<u32> = padded
+                .as_bytes()
+                .chunks(4)
+                .map(|chunk| std::str::from_utf8(chunk).expect("ascii").parse().expect("limb"))
+                .collect();
+            prop_assert_eq!(digits.len(), total, "el producto no cabe en la escala");
+            let want: Vec<u32> = digits[..len].to_vec();
+            let mut m = Multiplier::new();
+            let got = m
+                .mul(&Fixed::from_limbs(a), &Fixed::from_limbs(b), len)
+                .expect("mul");
+            prop_assert_eq!(got.limbs(), want.as_slice());
+            prop_assert!(m.max_error() < 1e-3);
+        }
     }
 }

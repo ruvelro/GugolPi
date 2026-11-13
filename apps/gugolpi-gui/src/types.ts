@@ -5,6 +5,8 @@ export interface SystemInfo {
   physical_cores: number;
   logical_cpus: number;
   cpu_frequency_mhz?: number;
+  l1d_cache_bytes?: number;
+  hypervisor?: string;
   total_memory_bytes: number;
   available_memory_bytes: number;
   os_name: string;
@@ -54,6 +56,7 @@ export interface RunRequest {
   mode: "single" | "multi";
   threads: string;
   affinity: boolean;
+  high_priority: boolean;
   repeat: number;
   static_split: boolean;
   scaling: boolean;
@@ -67,6 +70,15 @@ export interface LoopTiming {
 
 export type VerificationStatus = "passed" | "failed" | "unverified";
 
+export type VerificationReason =
+  | "digest_mismatch"
+  | "fft_rounding"
+  | "tolerance_errors"
+  | "incomplete_range"
+  | "count_mismatch"
+  | "checksum_mismatch"
+  | "no_reference";
+
 export interface RunResult {
   schema_version: number;
   tool: ToolInfo;
@@ -77,7 +89,10 @@ export interface RunResult {
     mode: "single" | "multi";
     threads: string;
     affinity: boolean;
+    high_priority?: boolean;
     threads_used: number;
+    affinity_applied?: boolean;
+    priority_applied?: boolean;
   };
   timing: {
     started_utc: string;
@@ -92,6 +107,7 @@ export interface RunResult {
     errors: number;
     digest?: string;
     max_fft_error?: number;
+    reason?: VerificationReason;
     detail?: string;
   };
   official: boolean;

@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
-use gugolpi_core::RunResult;
+use gugolpi_core::{RunResult, VerificationStatus};
 
 /// Resumen legible de un run, al estilo de los originales.
 pub fn print_summary(result: &RunResult) {
@@ -13,12 +13,17 @@ pub fn print_summary(result: &RunResult) {
     let cfg = &test.config;
     println!();
     println!(
-        "{} {} · modo {} · {} hilo(s){}",
+        "{} {} · modo {} · {} hilo(s){}{}",
         capitalize(cfg.module.name()),
         cfg.size,
         cfg.mode,
         test.threads_used,
-        if cfg.affinity { " · afinidad" } else { "" }
+        requested_label(" · afinidad", cfg.affinity, test.affinity_applied),
+        requested_label(
+            " · prioridad alta",
+            cfg.high_priority,
+            test.priority_applied
+        ),
     );
     for l in &result.timing.loops {
         println!(
@@ -46,9 +51,9 @@ pub fn print_summary(result: &RunResult) {
     }
     let verification = &result.verification;
     let status = match verification.status {
-        gugolpi_core::result::VerificationStatus::Passed => "correcta",
-        gugolpi_core::result::VerificationStatus::Failed => "FALLIDA",
-        gugolpi_core::result::VerificationStatus::Unverified => "sin referencia",
+        VerificationStatus::Passed => "correcta",
+        VerificationStatus::Failed => "FALLIDA",
+        VerificationStatus::Unverified => "sin referencia",
     };
     println!("  Verificación: {status} ({} errores)", verification.errors);
     if let Some(detail) = &verification.detail {
@@ -105,6 +110,15 @@ pub fn print_json(results: &[RunResult]) -> anyhow::Result<()> {
 /// Guarda un resultado en `dir` con un nombre único y devuelve la ruta.
 pub fn write_result(dir: &Path, result: &RunResult) -> anyhow::Result<PathBuf> {
     Ok(result.save_to_dir(dir)?)
+}
+
+/// Etiqueta de una opción pedida: vacía si no se pidió, con aviso si el sistema no la concedió.
+fn requested_label(label: &str, requested: bool, applied: bool) -> String {
+    match (requested, applied) {
+        (false, _) => String::new(),
+        (true, true) => label.to_owned(),
+        (true, false) => format!("{label} (no concedida por el sistema)"),
+    }
 }
 
 fn capitalize(word: &str) -> String {
@@ -176,9 +190,9 @@ fn mean_time(results: &[RunResult]) -> Option<f64> {
 
 fn verification_label(result: &RunResult) -> &'static str {
     match result.verification.status {
-        gugolpi_core::result::VerificationStatus::Passed => "correcta",
-        gugolpi_core::result::VerificationStatus::Failed => "FALLIDA",
-        gugolpi_core::result::VerificationStatus::Unverified => "sin ref.",
+        VerificationStatus::Passed => "correcta",
+        VerificationStatus::Failed => "FALLIDA",
+        VerificationStatus::Unverified => "sin ref.",
     }
 }
 
@@ -254,10 +268,17 @@ pub fn print_compare_table(
     for (key, items) in groups {
         let versions: std::collections::BTreeSet<u32> =
             items.iter().map(|l| l.result.tool.score_version).collect();
+        let paths: std::collections::BTreeSet<&str> = items
+            .iter()
+            .map(|l| l.result.tool.simd_level.as_str())
+            .collect();
         println!();
         print!("{key}");
         if versions.len() > 1 {
             print!("  (¡score_version distintas: no comparables entre sí!)");
+        }
+        if paths.len() > 1 {
+            print!("  (¡rutas de cálculo distintas: no comparables entre sí!)");
         }
         println!();
         println!(

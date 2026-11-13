@@ -68,7 +68,7 @@ function mockResult(job: string, module: string, size: string, mode: "single" | 
     schema_version: 1,
     tool: mockSystem.tool,
     system: mockSystem.system,
-    test: { module, size: { label: size, value: 1, official: true }, mode, threads: mode === "single" ? "auto" : String(threads), affinity: false, threads_used: mode === "single" ? 1 : threads },
+    test: { module, size: { label: size, value: 1, official: true }, mode, threads: mode === "single" ? "auto" : String(threads), affinity: false, high_priority: false, threads_used: mode === "single" ? 1 : threads, affinity_applied: false, priority_applied: false },
     timing: {
       started_utc: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
       total_seconds: total,
@@ -90,7 +90,7 @@ async function mockSession(jobs: { label: string; module: string; size: string; 
     const job = jobs[index];
     for (let run = 1; run <= repeat; run++) {
       const steps = job.module === "pi" ? 19 : 25;
-      bus.emit("run-progress", { job: job.label, index, run, of: repeat, event: { kind: "started", module: job.module, total: steps, unit: "pasos" } });
+      bus.emit("run-progress", { job: job.label, index, run, of: repeat, event: { kind: "started", module: job.module, total: steps, unit: job.module === "pi" ? "digits" : "numbers" } });
       for (let s = 1; s <= steps; s++) {
         await new Promise((r) => setTimeout(r, 60));
         if (mockCancelled) break outer;

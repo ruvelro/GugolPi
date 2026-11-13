@@ -18,8 +18,21 @@ serde_json.workspace = true
 thiserror.workspace = true
 sysinfo.workspace = true
 core_affinity.workspace = true
+thread-priority.workspace = true
 sha2.workspace = true
 toml.workspace = true
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+raw-cpuid.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+num-bigint.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "kernels"
+harness = false
 
 [lints]
 workspace = true

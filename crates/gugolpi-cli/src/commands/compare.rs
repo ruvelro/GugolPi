@@ -4,8 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
-use gugolpi_core::RunResult;
-use gugolpi_core::result::VerificationStatus;
+use gugolpi_core::{Mode, RunResult, VerificationStatus};
 
 use crate::cli::{CompareArgs, GlobalArgs};
 use crate::exit::ExitCode;
@@ -42,15 +41,12 @@ fn collect_paths(inputs: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-/// Carga un fichero de resultado (un objeto o una lista de objetos).
+/// Carga un fichero de resultado (un objeto o una lista de objetos), rechazando esquemas que
+/// esta build no entiende.
 fn load(path: &Path) -> anyhow::Result<Vec<Loaded>> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("no se pudo leer {}", path.display()))?;
-    let results: Vec<RunResult> = match serde_json::from_str::<RunResult>(&text) {
-        Ok(single) => vec![single],
-        Err(_) => serde_json::from_str(&text)
-            .with_context(|| format!("{} no es un resultado de GugolPi", path.display()))?,
-    };
+    let results = RunResult::parse_json(&text).with_context(|| format!("en {}", path.display()))?;
     Ok(results
         .into_iter()
         .map(|result| Loaded {
@@ -61,10 +57,17 @@ fn load(path: &Path) -> anyhow::Result<Vec<Loaded>> {
         .collect())
 }
 
-/// Clave de comparabilidad: mismo módulo, tamaño y modo.
+/// Clave de comparabilidad: mismo módulo, tamaño y modo; en multi, también el mismo número de
+/// hilos, para que los puntos de un barrido de escalado no compitan entre sí.
 fn group_key(result: &RunResult) -> String {
     let cfg = &result.test.config;
-    format!("{} {} {}", cfg.module, cfg.size, cfg.mode)
+    match cfg.mode {
+        Mode::Single => format!("{} {} single", cfg.module, cfg.size),
+        Mode::Multi => format!(
+            "{} {} multi ×{}",
+            cfg.module, cfg.size, result.test.threads_used
+        ),
+    }
 }
 
 /// Ejecuta la comparación.

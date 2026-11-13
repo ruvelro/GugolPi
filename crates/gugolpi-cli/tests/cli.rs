@@ -31,7 +31,7 @@ fn radical_small_run_produces_sealed_json() {
     );
     let result: gugolpi_core::RunResult = serde_json::from_slice(&output.stdout).expect("json");
     assert!(result.integrity_ok());
-    assert!(result.verification.passed());
+    assert!(result.verification.is_passed());
     assert_eq!(result.test.config.size.value, 200_000);
     assert!(!result.official, "un N libre no puntúa");
 }
@@ -102,7 +102,7 @@ fn pi_16k_verifies_and_reports_loops() {
         String::from_utf8_lossy(&output.stderr)
     );
     let result: gugolpi_core::RunResult = serde_json::from_slice(&output.stdout).expect("json");
-    assert!(result.verification.passed());
+    assert!(result.verification.is_passed());
     assert_eq!(result.timing.loops.len(), 13);
     assert!(result.official);
 }

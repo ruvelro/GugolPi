@@ -15,6 +15,9 @@ export function resultCardHtml(result: RunResult, title?: string): string {
   const spread = perThread.length > 1
     ? `min ${fmtSeconds(Math.min(...perThread))} · max ${fmtSeconds(Math.max(...perThread))}`
     : "";
+  const requested: string[] = [];
+  if (t.affinity) requested.push(t.affinity_applied ? "afinidad aplicada" : "afinidad pedida pero no concedida por el sistema");
+  if (t.high_priority) requested.push(t.priority_applied ? "prioridad alta aplicada" : "prioridad alta pedida pero no concedida");
   return `
     <h2>${esc(title ?? `${capitalize(t.module)} ${t.size.label} · ${t.mode} · ${t.threads_used} hilo(s)`)}</h2>
     <div class="stats">
@@ -24,6 +27,7 @@ export function resultCardHtml(result: RunResult, title?: string): string {
       <div class="stat"><div class="v"><span class="badge ${result.official ? "ok" : "muted"}">${result.official ? "sí" : "no"}</span></div><div class="k">Puntuable · score ${result.tool.score_version}</div></div>
     </div>
     ${spread ? `<div class="hint">Por hilo: ${esc(spread)}</div>` : ""}
+    ${requested.length ? `<div class="hint">${esc(requested.join(" · "))}</div>` : ""}
     ${result.verification.max_fft_error !== undefined ? `<div class="hint">Error FFT: ${result.verification.max_fft_error.toExponential(2)} (límite 0,25)</div>` : ""}
     ${result.verification.detail ? `<div class="hint">${esc(result.verification.detail)}</div>` : ""}
     ${result.verification.digest ? `<div class="hint">Checksum: <span class="mono">${esc(result.verification.digest)}</span></div>` : ""}

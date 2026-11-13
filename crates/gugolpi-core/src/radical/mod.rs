@@ -9,9 +9,11 @@
 //! 4. verificar `|x² − k| ≤ k · 2^RADICAL_TOLERANCE_EXPONENT`.
 //!
 //! Todo en `f64` y sin la instrucción `sqrt`: la carga es la cadena de divisiones y
-//! multiplicaciones de Newton.
+//! multiplicaciones de Newton. Además del cotejo valor a valor, el checksum de todas las raíces
+//! se compara con una referencia embebida en los tamaños listados ([`reference`]).
 
 mod newton;
+pub mod reference;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -19,12 +21,13 @@ use std::time::Instant;
 use crate::benchmark::{Benchmark, CancelToken, preflight};
 use crate::config::{Module, RunConfig};
 use crate::error::{Error, Result};
-use crate::progress::{Progress, ProgressEvent};
+use crate::progress::{Progress, ProgressEvent, UNIT_NUMBERS};
 use crate::result::{
-    RunResult, Timing, Verification, VerificationStatus, build_sealed, throughput_unit,
+    Execution, RunResult, Timing, Verification, VerificationReason, build_sealed, throughput_unit,
 };
 use crate::score::RADICAL_CHUNK;
 use crate::sysinfo::SystemInfo;
+use crate::threads::{ThreadSetup, run_workers};
 use crate::timeutil::now_utc_rfc3339;
 
 pub use newton::newton_sqrt;
@@ -34,7 +37,7 @@ pub use newton::newton_sqrt;
 pub struct Radical;
 
 /// Estadísticas de un hilo al terminar su parte.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct ThreadStats {
     seconds: f64,
     numbers: u64,
@@ -159,15 +162,44 @@ fn static_range(n: u64, i: usize, threads: usize) -> (u64, u64) {
     (first, last)
 }
 
-fn pin_to_core(index: usize, enabled: bool) {
-    if !enabled {
-        return;
+/// Verificación de un run: rango completo, cero errores de tolerancia y, si hay referencia,
+/// checksum idéntico.
+fn verify(merged: ThreadStats, n: u64) -> Verification {
+    let checksum = format!("{:016x}", merged.checksum);
+    let mut verification = Verification::passed(Some(checksum.clone()));
+    if merged.numbers != n {
+        verification.fail(
+            VerificationReason::IncompleteRange,
+            n.abs_diff(merged.numbers),
+            format!("se procesaron {} números de {n}", merged.numbers),
+        );
+    } else if merged.errors > 0 {
+        verification.fail(
+            VerificationReason::ToleranceErrors,
+            merged.errors,
+            format!(
+                "{} raíces no cumplen x² = k dentro de la tolerancia",
+                merged.errors
+            ),
+        );
     }
-    if let Some(ids) = core_affinity::get_core_ids()
-        && let Some(id) = ids.get(index % ids.len())
-    {
-        core_affinity::set_for_current(*id);
+    match reference::checksum_for(n) {
+        Some(expected) if expected != checksum => verification.fail(
+            VerificationReason::ChecksumMismatch,
+            1,
+            format!("checksum {checksum} distinto de la referencia {expected}"),
+        ),
+        Some(_) => {}
+        None => {
+            // Sin referencia el run sigue verificado valor a valor (x² = k); sólo se anota.
+            if verification.is_passed() {
+                verification.detail = Some(
+                    "sin checksum de referencia para este N; verificado por x² = k".to_owned(),
+                );
+            }
+        }
     }
+    verification
 }
 
 impl Benchmark for Radical {
@@ -196,73 +228,35 @@ impl Benchmark for Radical {
         progress.send(ProgressEvent::Started {
             module: Module::Radical,
             total: n,
-            unit: "números",
+            unit: UNIT_NUMBERS,
         });
 
         let next_chunk = AtomicU64::new(0);
         let done = AtomicU64::new(0);
         let clock = Instant::now();
-
-        let per_thread: Vec<Result<ThreadStats>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..threads)
-                .map(|i| {
-                    let next_chunk = &next_chunk;
-                    let done = &done;
-                    scope.spawn(move || {
-                        pin_to_core(i, config.affinity);
-                        if static_split {
-                            let (first, last) = static_range(n, i, threads);
-                            static_worker(first, last, n, done, progress, cancel)
-                        } else {
-                            dynamic_worker(n, next_chunk, done, progress, cancel)
-                        }
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| {
-                    h.join().unwrap_or_else(|_| {
-                        Err(Error::Internal("un hilo de Radical falló".to_owned()))
-                    })
-                })
-                .collect()
-        });
+        let workers = run_workers(threads, ThreadSetup::from_config(config), |index| {
+            if static_split {
+                let (first, last) = static_range(n, index, threads);
+                static_worker(first, last, n, &done, progress, cancel)
+            } else {
+                dynamic_worker(n, &next_chunk, &done, progress, cancel)
+            }
+        })?;
         let total_seconds = clock.elapsed().as_secs_f64();
 
-        let mut stats_by_thread = Vec::with_capacity(threads);
-        for stats in per_thread {
-            stats_by_thread.push(stats?);
-        }
-        let merged = stats_by_thread
+        let merged = workers
+            .outputs
             .iter()
             .copied()
             .fold(ThreadStats::default(), ThreadStats::merge);
 
         progress.send(ProgressEvent::Verifying);
-        let mut verification = Verification {
-            status: VerificationStatus::Passed,
-            errors: merged.errors,
-            digest: Some(format!("{:016x}", merged.checksum)),
-            max_fft_error: None,
-            detail: None,
-        };
-        if merged.numbers != n {
-            verification.status = VerificationStatus::Failed;
-            verification.detail = Some(format!("se procesaron {} números de {n}", merged.numbers));
-        } else if merged.errors > 0 {
-            verification.status = VerificationStatus::Failed;
-            verification.detail = Some(format!(
-                "{} raíces no cumplen x² = k dentro de la tolerancia",
-                merged.errors
-            ));
-        }
-
+        let verification = verify(merged, n);
         let timing = Timing {
             started_utc,
             total_seconds,
             loops: Vec::new(),
-            per_thread_seconds: stats_by_thread.iter().map(|s| s.seconds).collect(),
+            per_thread_seconds: workers.outputs.iter().map(|s| s.seconds).collect(),
             throughput: if total_seconds > 0.0 {
                 n as f64 / total_seconds
             } else {
@@ -271,7 +265,17 @@ impl Benchmark for Radical {
             throughput_unit: throughput_unit(Module::Radical).to_owned(),
         };
         progress.send(ProgressEvent::Finished);
-        Ok(build_sealed(config, system, threads, timing, verification))
+        Ok(build_sealed(
+            config,
+            system,
+            Execution {
+                threads_used: threads,
+                affinity_applied: workers.affinity_applied,
+                priority_applied: workers.priority_applied,
+            },
+            timing,
+            verification,
+        ))
     }
 }
 
@@ -279,6 +283,7 @@ impl Benchmark for Radical {
 mod tests {
     use super::*;
     use crate::config::{Mode, RadicalOptions, Threads};
+    use crate::result::VerificationStatus;
     use std::num::NonZeroUsize;
 
     fn run(n: &str, mode: Mode, static_split: bool) -> RunResult {
@@ -328,7 +333,7 @@ mod tests {
         let single = run("3000000", Mode::Single, false);
         let dynamic = run("3000000", Mode::Multi, false);
         let fixed = run("3000000", Mode::Multi, true);
-        assert!(single.verification.passed());
+        assert!(single.verification.is_passed());
         assert_eq!(single.test.threads_used, 1);
         assert_eq!(dynamic.test.threads_used, 3);
         assert_eq!(single.verification.digest, dynamic.verification.digest);
@@ -336,6 +341,43 @@ mod tests {
         assert!(single.integrity_ok());
         assert!(!single.official, "un N libre no puntúa");
         assert!(!fixed.test.config.is_official());
+        assert!(single.verification.reason.is_none());
+    }
+
+    #[test]
+    fn verify_flags_each_failure_kind() {
+        let n = 32_000_000;
+        let expected = reference::checksum_for(n).expect("referencia 32M");
+        let good = ThreadStats {
+            seconds: 1.0,
+            numbers: n,
+            errors: 0,
+            checksum: u64::from_str_radix(expected, 16).expect("hex"),
+        };
+        assert!(verify(good, n).is_passed());
+
+        let short = ThreadStats {
+            numbers: n - 5,
+            ..good
+        };
+        let v = verify(short, n);
+        assert_eq!(v.status, VerificationStatus::Failed);
+        assert_eq!(v.reason, Some(VerificationReason::IncompleteRange));
+        assert_eq!(v.errors, 5);
+
+        let tolerance = ThreadStats { errors: 2, ..good };
+        let v = verify(tolerance, n);
+        assert_eq!(v.reason, Some(VerificationReason::ToleranceErrors));
+        assert_eq!(v.errors, 2);
+
+        let silent = ThreadStats {
+            checksum: good.checksum ^ 1,
+            ..good
+        };
+        let v = verify(silent, n);
+        assert_eq!(v.status, VerificationStatus::Failed);
+        assert_eq!(v.reason, Some(VerificationReason::ChecksumMismatch));
+        assert!(!v.is_passed());
     }
 
     #[test]
