@@ -11,7 +11,7 @@ env:
 
 jobs:
   lint:
-    name: Formato y clippy
+    name: Formato, clippy y tipos del frontend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +25,30 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/gugolpi-gui/package-lock.json
+      - name: Tipos del frontend (tsc)
+        working-directory: apps/gugolpi-gui
+        run: |
+          npm ci
+          npx tsc --noEmit
+
+  msrv:
+    name: Compila con el MSRV declarado
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Leer rust-version del workspace
+        id: msrv
+        run: echo "version=$(grep -E '^rust-version' Cargo.toml | sed -E 's/.*"([0-9.]+)".*/\1/')" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check -p gugolpi-core -p gugolpi-cli --all-targets
 
   test:
     name: Tests (${{ matrix.os }})
@@ -48,7 +72,7 @@ jobs:
         run: |
           cargo run --release -p gugolpi-cli -- sysinfo
           cargo run --release -p gugolpi-cli -- pi --size 256K --quiet
-          cargo run --release -p gugolpi-cli -- radical --size 2000000 --mode multi --threads 2 --json --quiet
+          cargo run --release -p gugolpi-cli -- radical --size 32M --mode multi --threads 2 --json --quiet
           cargo run --release -p gugolpi-cli -- zeta --size 1G --mode multi --threads 2 --quiet
           cargo run --release -p gugolpi-cli -- suite full --dry-run
 
