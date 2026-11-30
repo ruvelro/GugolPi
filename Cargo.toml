@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/gugolpi-core", "crates/gugolpi-cli", "apps/gugolpi-gui/src-tauri"]
+members = ["crates/gugolpi-core", "crates/gugolpi-cli", "apps/gugolpi-gui/src-tauri", "xtask"]
 default-members = ["crates/gugolpi-core", "crates/gugolpi-cli"]
 
 [workspace.package]

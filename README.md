@@ -68,6 +68,23 @@ Códigos de salida: `0` correcto, `1` error de uso, `2` verificación fallida (C
 Tiempos orientativos en un Apple M5 (10 núcleos): Pi 1M single 3,0 s, 32M 201 s · Radical 32M
 multi 0,22 s · Zeta 10G single 3,8 s, multi 0,6 s. Pi 32M necesita unos 1,8 GB de RAM.
 
+## Modo clásico y modo nativo experimental
+
+Los tiempos de los módulos Pi y Radical no son los de Super PI ni wPrime. Para la cifra original
+está el **modo clásico**: el repositorio incluye los binarios sin modificar
+([third_party/classic](third_party/classic/README.md)) y `gugolpi classic` comprueba que están
+intactos. Lanzarlos desde GugolPi (sólo Windows x86) está pendiente.
+
+El **modo nativo experimental** son núcleos en C++ que buscan parecerse a los originales
+([native](native/README.md)): Pi sobre las rutinas de Takuya Ooura y wPrime. Tampoco dan el
+tiempo de los originales; son bastante más rápidos.
+
+```bash
+make -C native
+./target/release/gugolpi native pi --size 1M
+./target/release/gugolpi native wprime --size 32M
+```
+
 ## Comparabilidad
 
 Cada resultado lleva `score_version`. Sólo son comparables entre sí los runs con el mismo valor,
@@ -84,6 +101,9 @@ crates/gugolpi-cli/    binario `gugolpi`
 apps/gugolpi-gui/      app de escritorio (Tauri 2 + Vite/TypeScript)
 docs/adr/              decisiones de arquitectura
 suites/                presets de suites (TOML)
+native/                núcleos nativos experimentales en C++17
+third_party/classic/   binarios originales de Super PI y wPrime
+xtask/                 auditoría y compilación de `native/` (`cargo xtask`)
 ```
 
 ## Desarrollo
@@ -96,6 +116,40 @@ cargo test --workspace
 
 La CI exige formato, clippy sin avisos, tests en Linux, macOS y Windows, y `cargo deny`.
 Las convenciones están en [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Auditoría
+
+Un solo comando lo comprueba, compila y ejecuta todo en una máquina y deja un paquete con los
+resultados para depurar en otra. Sólo hace falta Rust ([rustup.rs](https://rustup.rs)) y el
+compilador de C/C++ del sistema.
+
+```bash
+git clone https://github.com/ruvelro/GugolPi.git
+cd GugolPi
+./audit.sh            # macOS y Linux
+audit.cmd             # Windows
+```
+
+Pasos: versiones de las herramientas, `cargo fmt --check`, clippy, tests, compilación de la CLI
+y de los núcleos nativos, comprobación de los binarios originales y todos los benchmarks
+(módulos Pi, Radical y Zeta y núcleos nativos) con `--debug`. Ningún fallo detiene la
+auditoría. El resultado queda en `audit-results/gugolpi-audit-<so>-<arch>-<fecha>.tar.gz` con
+`summary.md`, `summary.json`, la traza `audit.log` y la salida de cada paso en `logs/`.
+
+| Opción | Efecto |
+| --- | --- |
+| `--quick` | Sólo los tamaños pequeños: un par de minutos en vez de la batería hasta 32M y 1024M |
+| `--probe-classic` | En Windows, abre Super PI y wPrime originales, vuelca el árbol de su ventana y los cierra |
+| `--gui` | Incluye la GUI de Tauri en clippy y tests |
+| `--verbose` | Repite en pantalla la traza de `audit.log` |
+| `--out DIR` | Directorio de resultados |
+
+Es `cargo xtask audit`; `cargo xtask build-native` compila `native/` sin `make`. La acción
+«Auditoría» de GitHub ejecuta la versión rápida en Linux, macOS y Windows y guarda el paquete
+como artefacto.
+
+Cualquier comando de la CLI admite `--debug` (o `GUGOLPI_DEBUG=1`): escribe por stderr los
+argumentos, las rutas que busca, los procesos que lanza y los hashes que coteja.
 
 ## Licencia
 

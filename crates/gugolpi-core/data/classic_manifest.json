@@ -1,0 +1,30 @@
+{
+  "programs": [
+    {
+      "id": "superpi",
+      "name": "Super PI Mod",
+      "version": "1.5 XS",
+      "directory": "superpi-mod-1.5-xs",
+      "executable": "super_pi_mod.exe",
+      "sha256": "c6bfdcb2de4612103a132c956006dc993232e291eb180e846695fc8937b69932",
+      "size_bytes": 104960,
+      "source": "https://www.techpowerup.com/download/super-pi/ (super_pi_mod-1.5.zip, SHA-256 b8cb0d0daa23d50b88ab55bc945668e1aac906e1fce74e39a192046cf2bbac47)",
+      "license": "Gratuito y de libre circulación según super_pi.txt (Kanada Lab, 1995); el mod 1.5 es de XtremeSystems.",
+      "tests": ["16K", "32K", "64K", "128K", "256K", "512K", "1M", "2M", "4M", "8M", "16M", "32M"],
+      "notes": "Aplicación de ventana de 32 bits sin línea de órdenes."
+    },
+    {
+      "id": "wprime",
+      "name": "wPrime",
+      "version": "1.55",
+      "directory": "wprime-1.55",
+      "executable": "wPrime.exe",
+      "sha256": "3bbae2382bed7399081cb9de018a6e59762c0711d25eab498d96ddf2d2defb44",
+      "size_bytes": 1544192,
+      "source": "https://www.wprime.net (wprime_155.zip, copia de Internet Archive del 18-07-2008, SHA-256 91d0770f339388a02deb213bf1565a93d66ce13c4050e07d1de226d3e0f7d0f1)",
+      "license": "Freeware; el autor permite redistribuirlo y alojarlo, y pide enlazar a wprime.net.",
+      "tests": ["32M", "1024M"],
+      "notes": "Aplicación Visual Basic 6 de 32 bits sin línea de órdenes; incluye CPU-Z y pide permisos de administrador."
+    }
+  ]
+}

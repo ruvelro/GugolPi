@@ -1,0 +1,47 @@
+name: Auditoría
+
+# Ejecuta la auditoría rápida (cargo xtask audit --quick) en los tres sistemas y guarda el
+# paquete de resultados como artefacto. En Windows explora además las ventanas de los binarios
+# originales del modo clásico.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Batería completa (hasta Pi 32M y wPrime 1024M)
+        type: boolean
+        default: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  audit:
+    name: Auditoría (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Auditoría
+        shell: bash
+        run: >
+          cargo run --package xtask -- audit --verbose
+          ${{ inputs.full && ' ' || '--quick' }}
+          ${{ runner.os == 'Windows' && '--probe-classic' || '' }}
+      - name: Guardar resultados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gugolpi-audit-${{ matrix.os }}
+          path: |
+            audit-results/*.tar.gz
+            audit-results/*.zip
+          if-no-files-found: warn

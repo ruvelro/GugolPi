@@ -1,0 +1,78 @@
+{
+  "method": "SHA-256 de los (digits - unchecked_tail) primeros decimales de Pi, tomados de un run verificado del módulo Pi de GugolPi. Regenerar con tools/gen_native_pi_reference.py.",
+  "unchecked_tail": 16,
+  "sizes": [
+    {
+      "label": "16K",
+      "digits": 16384,
+      "checked_digits": 16368,
+      "sha256": "1037ccb7ed6833a34317d74276f6eaad4e1f935e127fedc2f57ccadba7862884"
+    },
+    {
+      "label": "32K",
+      "digits": 32768,
+      "checked_digits": 32752,
+      "sha256": "4dc005a715fe5c8bec9d444c89f4c4308ebf83e4e47d923bc5630094cb2f72ca"
+    },
+    {
+      "label": "64K",
+      "digits": 65536,
+      "checked_digits": 65520,
+      "sha256": "08af7948f0d783651771c8a67b868e2624a6bc5a89be96d11c144c9d653e9f78"
+    },
+    {
+      "label": "128K",
+      "digits": 131072,
+      "checked_digits": 131056,
+      "sha256": "041ee5b14e67a88685478f73fb6c4407766827ac6db77fd9b78593e93339bb3b"
+    },
+    {
+      "label": "256K",
+      "digits": 262144,
+      "checked_digits": 262128,
+      "sha256": "eeb8718252e9337d467b603cacacb7cd7a42e4c9a149b4dd60d3e4585e2fb239"
+    },
+    {
+      "label": "512K",
+      "digits": 524288,
+      "checked_digits": 524272,
+      "sha256": "ab798a1b794921de7983707d381c9961f26177438e5d5c04f79c23d2c8c3bec9"
+    },
+    {
+      "label": "1M",
+      "digits": 1048576,
+      "checked_digits": 1048560,
+      "sha256": "80603092a7df9c8dd482c28ec16502afe47edfd05392002a10bc57f508e82869"
+    },
+    {
+      "label": "2M",
+      "digits": 2097152,
+      "checked_digits": 2097136,
+      "sha256": "24c4252fb4b67ecea45d8e95e34dbbd09dafbe6dd97be59cdc015ae26ecdcbe0"
+    },
+    {
+      "label": "4M",
+      "digits": 4194304,
+      "checked_digits": 4194288,
+      "sha256": "0fe1f3019e084d6e60ea71f034dff32a015e34d9c53c0e1d4f6cc052a3716d2e"
+    },
+    {
+      "label": "8M",
+      "digits": 8388608,
+      "checked_digits": 8388592,
+      "sha256": "4964c08a11af72ae1e86613d1f569f9ff29021c1d086e4a64232cf442aa63866"
+    },
+    {
+      "label": "16M",
+      "digits": 16777216,
+      "checked_digits": 16777200,
+      "sha256": "9712a4cb291829e3e63d40cbd95075a66974d632ac2928e94604a717449f88f3"
+    },
+    {
+      "label": "32M",
+      "digits": 33554432,
+      "checked_digits": 33554416,
+      "sha256": "9b705dd5ccef97e6c0bf1c4aeb9129fc5fa25dfced91ea3db823b6d166b4cd9d"
+    }
+  ]
+}

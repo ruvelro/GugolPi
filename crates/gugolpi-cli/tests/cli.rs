@@ -194,3 +194,84 @@ fn suite_dry_run_lists_jobs() {
 fn unknown_suite_exits_with_usage_code() {
     gugolpi().args(["suite", "nope"]).assert().code(1);
 }
+
+#[test]
+fn classic_reports_bundled_originals_as_intact() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/classic");
+    let output = gugolpi()
+        .args(["classic", "--dir", dir, "--json"])
+        .output()
+        .expect("run");
+    assert!(output.status.success());
+    let doc: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    let programs = doc["programs"].as_array().expect("programs");
+    assert_eq!(programs.len(), 2);
+    assert!(programs.iter().all(|p| p["binary"]["status"] == "intact"));
+}
+
+#[test]
+fn debug_traces_go_to_stderr_and_leave_json_intact() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/classic");
+    let quiet = gugolpi()
+        .args(["classic", "--dir", dir, "--json"])
+        .env_remove("GUGOLPI_DEBUG")
+        .output()
+        .expect("run");
+    assert!(quiet.stderr.is_empty());
+
+    for (args, env) in [(vec!["--debug"], None), (vec![], Some("1"))] {
+        let mut command = gugolpi();
+        command.args(["classic", "--dir", dir, "--json"]).args(args);
+        match env {
+            Some(value) => command.env("GUGOLPI_DEBUG", value),
+            None => command.env_remove("GUGOLPI_DEBUG"),
+        };
+        let output = command.output().expect("run");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("[debug") && stderr.contains("sha256"));
+        assert_eq!(output.stdout, quiet.stdout);
+    }
+}
+
+#[test]
+fn classic_with_missing_binaries_fails_verification() {
+    let dir = tempdir("classic-empty");
+    gugolpi()
+        .args(["classic", "--dir"])
+        .arg(&dir)
+        .assert()
+        .code(2)
+        .stdout(predicate::str::contains("NO ESTÁ"));
+}
+
+#[test]
+fn native_without_helper_explains_how_to_build_it() {
+    gugolpi()
+        .args(["native", "wprime", "--helper", "no-existe/gugolpi-native"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("no se pudo ejecutar"));
+}
+
+/// Pasa de punta a punta sólo si `gugolpi-native` está compilado (`make -C native`).
+#[test]
+fn native_pi_16k_verifies_when_helper_is_built() {
+    let helper = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../native/build/gugolpi-native"
+    );
+    if !std::path::Path::new(helper).is_file() {
+        return;
+    }
+    let output = gugolpi()
+        .args([
+            "native", "pi", "--size", "16K", "--helper", helper, "--json",
+        ])
+        .output()
+        .expect("run");
+    assert!(output.status.success());
+    let doc: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(doc["verification"], "passed");
+    assert_eq!(doc["result"]["digits"], 16_384);
+    assert_eq!(doc["result"]["radix"], 10_000);
+}

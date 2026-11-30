@@ -32,6 +32,11 @@ pub struct GlobalArgs {
     /// Directorio donde guardar un fichero JSON por run.
     #[arg(long, global = true, value_name = "DIR")]
     pub out: Option<PathBuf>,
+
+    /// Escribe trazas de depuración por stderr: argumentos, rutas, procesos lanzados y
+    /// cotejos. También se activa con la variable de entorno `GUGOLPI_DEBUG=1`.
+    #[arg(long, global = true)]
+    pub debug: bool,
 }
 
 /// Subcomandos.
@@ -49,6 +54,12 @@ pub enum Command {
     Sysinfo(SysinfoArgs),
     /// Compara ficheros de resultado.
     Compare(CompareArgs),
+    /// Modo clásico: los binarios originales (Super PI Mod 1.5 XS, wPrime 1.55) incluidos en
+    /// el repositorio y si están intactos.
+    Classic(ClassicArgs),
+    /// Modo nativo experimental: núcleos en C++ que buscan parecerse a los originales. No
+    /// puntúa ni se mezcla con los módulos Pi, Radical y Zeta.
+    Native(NativeArgs),
 }
 
 /// Opciones compartidas por los módulos de benchmark.
@@ -171,6 +182,60 @@ pub struct CompareArgs {
     /// Incluye runs no oficiales (tamaños libres, opciones que alteran la carga).
     #[arg(long)]
     pub include_unofficial: bool,
+}
+
+/// Argumentos de `gugolpi classic`.
+#[derive(Debug, Args)]
+pub struct ClassicArgs {
+    /// Directorio de los binarios originales. Por defecto, `third_party/classic` en el
+    /// directorio actual o `classic` junto al ejecutable.
+    #[arg(long, value_name = "DIR")]
+    pub dir: Option<PathBuf>,
+}
+
+/// Argumentos de `gugolpi native`.
+#[derive(Debug, Args)]
+pub struct NativeArgs {
+    /// Test nativo.
+    #[arg(value_enum)]
+    pub test: NativeTest,
+
+    /// Tamaño con el nombre del original (Pi: `16K`…`32M`; wPrime: `32M`, `1024M`) o un N
+    /// libre. Sin indicar, el de referencia de cada test: Pi 1M y wPrime 32M.
+    #[arg(long)]
+    pub size: Option<String>,
+
+    /// Hilos de wPrime; sin indicar, tantos como CPU lógicas. Pi es de un solo hilo.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=4096))]
+    pub threads: Option<u32>,
+
+    /// Guarda los dígitos de Pi en este fichero (fuera del tiempo medido).
+    #[arg(long, value_name = "FICHERO")]
+    pub save_digits: Option<PathBuf>,
+
+    /// Ruta de `gugolpi-native`. Por defecto se busca en `GUGOLPI_NATIVE`, junto al ejecutable
+    /// y en `native/build`.
+    #[arg(long, value_name = "FICHERO")]
+    pub helper: Option<PathBuf>,
+}
+
+/// Tests del modo nativo experimental.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum NativeTest {
+    /// Dígitos de Pi por AGM y FFT sobre las rutinas de T. Ooura, como Super PI.
+    Pi,
+    /// Raíces cuadradas de 1..N por Newton, como wPrime.
+    Wprime,
+}
+
+impl NativeTest {
+    /// Nombre del test tal como lo entiende `gugolpi-native`.
+    pub fn helper_name(self) -> &'static str {
+        match self {
+            NativeTest::Pi => "pi",
+            NativeTest::Wprime => "wprime",
+        }
+    }
 }
 
 fn parse_mode(text: &str) -> Result<Mode, String> {

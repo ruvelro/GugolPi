@@ -23,6 +23,7 @@
 
 pub mod benchmark;
 pub mod bignum;
+pub mod classic;
 pub mod config;
 pub mod error;
 pub mod pi;

@@ -6,6 +6,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/). Versionado se
 
 ### Añadido
 
+- Auditoría automatizada: `./audit.sh` / `audit.cmd` (`cargo xtask audit`) comprueba formato,
+  clippy y tests, compila la CLI y los núcleos nativos, ejecuta todos los benchmarks con trazas
+  y deja `audit-results/gugolpi-audit-<so>-<arch>-<fecha>.tar.gz`. Opciones `--quick`,
+  `--probe-classic` (Windows: vuelca las ventanas de los binarios originales), `--gui`,
+  `--verbose` y `--out`. Acción «Auditoría» en GitHub con el paquete como artefacto.
+- `cargo xtask build-native`: compila `native/` sin `make`, también con MSVC.
+- `--debug` (o `GUGOLPI_DEBUG=1`) en la CLI y `--debug` en `gugolpi-native`: trazas por stderr.
+
 - Workspace con `gugolpi-core` y `gugolpi-cli`, CI en Linux, macOS y Windows, `cargo deny`.
 - API del núcleo: `Benchmark`, `RunConfig`, `RunResult` (esquema 1, sellado SHA-256),
   `Progress`, `CancelToken`, `SystemInfo`.
@@ -43,6 +51,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/). Versionado se
   seguridad) y workflow de release por etiqueta `v*`.
 - ADR-0007 (una sola ruta de cálculo escalar) y ADR-0008 (qué entra en el tiempo y qué se
   informa).
+
+- Modo clásico (ADR-0009): los binarios originales Super PI Mod 1.5 XS y wPrime 1.55 van en
+  `third_party/classic/`; `gugolpi classic` los lista y comprueba sus SHA-256. Aún no los lanza.
+- Modo nativo experimental (ADR-0009): núcleos en C++17 en `native/` y comandos
+  `gugolpi native pi` (AGM y FFT sobre las rutinas de `pi_fftcs` de T. Ooura, 16K–32M, dígitos
+  cotejados con referencia) y `gugolpi native wprime` (Newton multihilo). No puntúan.
 
 ### Cambiado
 

@@ -1,6 +1,8 @@
 //! Un submódulo por subcomando y la maquinaria común de ejecución.
 
+pub mod classic;
 pub mod compare;
+pub mod native;
 pub mod pi;
 pub mod radical;
 pub mod suite;

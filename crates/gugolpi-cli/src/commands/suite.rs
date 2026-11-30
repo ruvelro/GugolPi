@@ -45,6 +45,7 @@ pub fn run(global: &GlobalArgs, args: &SuiteArgs) -> anyhow::Result<ExitCode> {
         json: global.json,
         quiet: global.quiet,
         out: Some(dir.clone()),
+        debug: global.debug,
     };
     if verbose {
         eprintln!(
