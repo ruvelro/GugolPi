@@ -275,7 +275,7 @@ mod tests {
         assert_eq!(balance_into(&[0, 0, 5000], 3, &mut out), Some(1));
         assert_eq!(out, vec![1, -5000]);
         assert_eq!(balance_into(&[0, 0, 0], 3, &mut out), None);
-        assert!(out.is_empty());
+        assert_eq!(out.len(), 0);
     }
 
     #[test]

@@ -107,7 +107,7 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path, path.display().to_string());
         assert!(entries[0].intact);
-        assert!(load(&dir.join("no-existe")).expect("vacío").is_empty());
+        assert_eq!(load(&dir.join("no-existe")).expect("vacío").len(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -202,7 +202,7 @@ mod tests {
         assert!(info.physical_cores >= 1);
         assert!(info.physical_cores <= info.logical_cpus);
         assert!(info.total_memory_bytes > 0);
-        assert!(!info.simd_level.is_empty());
+        assert_ne!(info.simd_level, "");
         if let Some(l1d) = info.l1d_cache_bytes {
             assert!((8 * 1024..=1024 * 1024).contains(&l1d));
         }

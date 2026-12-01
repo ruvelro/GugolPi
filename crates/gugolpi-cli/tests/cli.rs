@@ -217,7 +217,7 @@ fn debug_traces_go_to_stderr_and_leave_json_intact() {
         .env_remove("GUGOLPI_DEBUG")
         .output()
         .expect("run");
-    assert!(quiet.stderr.is_empty());
+    assert_eq!(String::from_utf8_lossy(&quiet.stderr), "");
 
     for (args, env) in [(vec!["--debug"], None), (vec![], Some("1"))] {
         let mut command = gugolpi();

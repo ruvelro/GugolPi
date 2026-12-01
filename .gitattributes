@@ -1,4 +1,5 @@
-* text=auto
+# Finales de línea LF en todos los sistemas: rustfmt los exige también en Windows.
+* text=auto eol=lf
 *.sh text eol=lf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
