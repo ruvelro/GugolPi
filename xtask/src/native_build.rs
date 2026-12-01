@@ -49,7 +49,7 @@ fn compiler(cpp: bool) -> anyhow::Result<cc::Tool> {
 fn invoke(tool: &cc::Tool, native: &Path) -> Command {
     let mut command = Command::new(tool.path());
     command.current_dir(native);
-    for (key, value) in tool.env() {
+    for (key, value) in tool.get_envs() {
         command.env(key, value);
     }
     command

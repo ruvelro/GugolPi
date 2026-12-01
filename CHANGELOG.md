@@ -4,6 +4,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/). Versionado se
 
 ## [Unreleased]
 
+### Seguridad
+
+- Dependencias actualizadas (`cargo update`): `url` 2.5.9 (RUSTSEC-2026-0592) y `cookie` 0.18.3
+  (RUSTSEC-2026-0594), ambas arrastradas por Tauri (2.11 → 2.13), y sustituidas las versiones
+  retiradas de `yoke-derive` y `async-executor`. `deny.toml` ya no ignora los avisos de crates
+  sin mantenimiento, que han salido del árbol.
+
 ### Añadido
 
 - Auditoría automatizada: `./audit.sh` / `audit.cmd` (`cargo xtask audit`) comprueba formato,
