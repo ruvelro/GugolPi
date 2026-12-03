@@ -245,6 +245,89 @@ fn classic_with_missing_binaries_fails_verification() {
 }
 
 #[test]
+fn classic_rejects_a_test_the_original_does_not_have() {
+    gugolpi()
+        .args(["classic", "wprime", "--size", "1M"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("32M, 1024M"));
+    gugolpi()
+        .args(["classic", "superpi", "--threads", "2"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("un solo hilo"));
+    // Las opciones de ejecución no tienen sentido al listar.
+    gugolpi().args(["classic", "--size", "1M"]).assert().code(1);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn classic_run_needs_windows() {
+    gugolpi()
+        .args(["classic", "superpi", "--size", "16K"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("necesita Windows"));
+}
+
+/// Lanza de verdad el Super PI original, oculto, y coteja sus decimales.
+#[cfg(windows)]
+#[test]
+fn classic_superpi_16k_runs_hidden_and_verifies() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/classic");
+    let output = gugolpi()
+        .args([
+            "classic", "superpi", "--size", "16K", "--dir", dir, "--json", "--debug",
+        ])
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "stderr: {stderr}");
+    let doc: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(doc["classic"], true);
+    assert_eq!(doc["verification"], "passed", "stderr: {stderr}");
+    let result = &doc["result"];
+    assert_eq!(result["test"], "16K");
+    assert_eq!(result["hidden"], true);
+    assert_eq!(result["threads"], 1);
+    assert!(result["seconds"].as_f64().expect("seconds") > 0.0);
+    assert_eq!(result["checksum"].as_str().expect("checksum").len(), 8);
+    // 16K son 13 iteraciones y caben todas en la ventana, con el valor inicial delante.
+    assert_eq!(result["loops"].as_array().expect("loops").len(), 14);
+    assert!(stderr.contains("escritorio oculto"));
+}
+
+/// Lanza de verdad el wPrime original, oculto, con un número de hilos fijado.
+#[cfg(windows)]
+#[test]
+fn classic_wprime_32m_runs_hidden_with_the_requested_threads() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/classic");
+    let output = gugolpi()
+        .args([
+            "classic",
+            "wprime",
+            "--threads",
+            "3",
+            "--dir",
+            dir,
+            "--json",
+            "--debug",
+        ])
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "stderr: {stderr}");
+    let doc: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(doc["verification"], "passed", "stderr: {stderr}");
+    let result = &doc["result"];
+    assert_eq!(result["test"], "32M");
+    assert_eq!(result["threads"], 3);
+    assert_eq!(result["errors"], 0);
+    assert!(result["seconds"].as_f64().expect("seconds") > 0.0);
+    assert!(stderr.contains("Thread count set to 3"));
+}
+
+#[test]
 fn native_without_helper_explains_how_to_build_it() {
     gugolpi()
         .args(["native", "wprime", "--helper", "no-existe/gugolpi-native"])

@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 gugolpi-core.workspace = true
+gugolpi-classic.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true

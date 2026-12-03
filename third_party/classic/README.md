@@ -28,3 +28,7 @@ cubiertos por su licencia MIT: cada uno conserva la de su autor.
 
 Los dos son ejecutables de ventana de 32 bits para Windows, sin línea de órdenes. wPrime 1.55
 está hecho en Visual Basic 6, lleva CPU-Z dentro y pide permisos de administrador.
+
+GugolPi no los ejecuta desde aquí: comprueba el hash, copia el binario a un directorio temporal
+y lo lanza en un escritorio oculto (`gugolpi classic superpi`, `gugolpi classic wprime`;
+ADR-0010). A wPrime lo lanza sin elevación (`RunAsInvoker`).

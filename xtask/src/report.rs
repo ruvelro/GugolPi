@@ -49,7 +49,8 @@ pub fn utc_stamp(time: SystemTime) -> Stamp {
 pub struct Benchmark {
     /// Test y tamaño («Pi 1M»).
     pub label: String,
-    /// `gugolpi` (módulos oficiales) o `nativo` (núcleos experimentales).
+    /// `gugolpi` (módulos oficiales), `nativo` (núcleos experimentales) o `clásico` (binarios
+    /// originales).
     pub engine: &'static str,
     /// Cómo acabó el proceso.
     pub status: Status,
@@ -64,11 +65,22 @@ pub struct Benchmark {
 }
 
 impl Benchmark {
-    /// Interpreta la salida `--json` de un módulo oficial o de `gugolpi native`.
+    /// Interpreta la salida `--json` de un módulo oficial, de `gugolpi native` o de
+    /// `gugolpi classic`.
     pub fn from_output(label: &str, engine: &'static str, status: Status, stdout: &str) -> Self {
         let doc: Value = serde_json::from_str(stdout).unwrap_or(Value::Null);
-        let loops = |value: &Value| value.as_array().map(Vec::len).filter(|&n| n > 0);
-        let (seconds, threads, loop_count, verification) = if doc.get("experimental").is_some() {
+        // Las iteraciones del modo clásico van numeradas y pueden no estar todas (Super PI sólo
+        // conserva las últimas, y el valor inicial es la 0): cuenta la última, no las que hay.
+        let loops = |value: &Value| {
+            let steps = value.as_array()?;
+            let last = steps.iter().filter_map(|step| step["index"].as_u64()).max();
+            last.and_then(|index| usize::try_from(index).ok())
+                .or(Some(steps.len()))
+                .filter(|&n| n > 0)
+        };
+        // El modo nativo y el clásico comparten forma; los módulos oficiales dan un RunResult.
+        let wrapped = doc.get("experimental").is_some() || doc.get("classic").is_some();
+        let (seconds, threads, loop_count, verification) = if wrapped {
             (
                 doc["result"]["seconds"].as_f64(),
                 doc["result"]["threads"].as_u64(),

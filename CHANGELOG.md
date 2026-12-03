@@ -13,6 +13,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/). Versionado se
 
 ### Añadido
 
+- Modo clásico ejecutable: `gugolpi classic superpi --size <16K…32M>` y `gugolpi classic wprime
+  --size <32M|1024M> [--threads N]` lanzan en Windows los binarios originales en un escritorio
+  oculto, los manejan con mensajes de ventana y devuelven el tiempo que cronometran ellos, con
+  las iteraciones y el checksum de Super PI. Verificación: decimales de `pi_data.txt` contra la
+  referencia, o éxito y cero errores en wPrime. Opciones `--show`, `--timeout`, `--json`. Crate
+  nuevo `gugolpi-classic` (ADR-0010); la auditoría los ejecuta en Windows.
+- `gugolpi_core::pi_prefix`: referencia SHA-256 de los decimales de pi sin los 16 últimos,
+  compartida por el modo nativo y el clásico.
 - Auditoría automatizada: `./audit.sh` / `audit.cmd` (`cargo xtask audit`) comprueba formato,
   clippy y tests, compila la CLI y los núcleos nativos, ejecuta todos los benchmarks con trazas
   y deja `audit-results/gugolpi-audit-<so>-<arch>-<fecha>.tar.gz`. Opciones `--quick`,

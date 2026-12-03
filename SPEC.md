@@ -51,7 +51,7 @@ Para que los resultados sean comparables hay que replicar tres cosas de cada ori
 - FFT propia de Kanada en Fortran/ASM: implementamos nuestra propia FFT; los tiempos absolutos difieren. Publicamos una tabla de correlación (GugolPi vs. SuperPi original en las mismas CPUs) para que se pueda traducir.
 - Formato exacto del checksum de mod 1.5 XS: no es público; definimos el nuestro (sección 10).
 
-**Modo Legacy** (pospuesto a 1.3): detectar los binarios originales si el usuario los tiene y lanzarlos desde GugolPi (Windows nativo; Wine en el resto) para obtener la cifra clásica junto a la nuestra.
+**Modo clásico** (ADR-0009 y ADR-0010): los binarios originales van en el repositorio y GugolPi los lanza ocultos en Windows para dar la cifra clásica junto a la nuestra. En otros sistemas no se ejecutan.
 
 ## 3. Módulo Pi (SuperPi)
 

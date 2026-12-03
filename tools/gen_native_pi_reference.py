@@ -14,13 +14,14 @@ import hashlib
 import json
 import sys
 
-TAIL = 16  # debe coincidir con kPiUncheckedTailDigits de native/include/gugolpi_native/superpi.hpp
+TAIL = 16  # debe coincidir con kPiUncheckedTailDigits (native/include/gugolpi_native/superpi.hpp)
+# y con gugolpi_core::pi_prefix::UNCHECKED_TAIL
 LABELS = ["16K", "32K", "64K", "128K", "256K", "512K", "1M", "2M", "4M", "8M", "16M", "32M"]
 
 
 def main() -> None:
     digits_path = sys.argv[1]
-    out_path = sys.argv[2] if len(sys.argv) > 2 else "crates/gugolpi-cli/data/native_pi_reference.json"
+    out_path = sys.argv[2] if len(sys.argv) > 2 else "crates/gugolpi-core/data/pi_prefix_reference.json"
     text = open(digits_path, encoding="ascii").read().strip()
     assert text.startswith("3."), "el fichero debe empezar por 3."
     decimals = text[2:]

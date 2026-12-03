@@ -121,6 +121,18 @@ mod tests {
         );
         assert_eq!(b.verification.as_deref(), Some("failed"));
 
+        let classic = r#"{"classic":true,"verification":"passed",
+            "result":{"seconds":9.446,"threads":1,"loops":[
+            {"index":17,"cumulative_seconds":8.1},{"index":18,"cumulative_seconds":8.6},
+            {"index":19,"cumulative_seconds":9.0}]}}"#;
+        let b =
+            report::Benchmark::from_output("Super PI", "clásico", runner::Status::Passed, classic);
+        assert_eq!(
+            (b.seconds, b.threads, b.loops),
+            (Some(9.446), Some(1), Some(19))
+        );
+        assert_eq!(b.verification.as_deref(), Some("passed"));
+
         let broken = report::Benchmark::from_output("x", "nativo", runner::Status::Failed, "");
         assert!(broken.seconds.is_none() && broken.verification.is_none());
     }

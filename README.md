@@ -73,7 +73,20 @@ multi 0,22 s · Zeta 10G single 3,8 s, multi 0,6 s. Pi 32M necesita unos 1,8 GB 
 Los tiempos de los módulos Pi y Radical no son los de Super PI ni wPrime. Para la cifra original
 está el **modo clásico**: el repositorio incluye los binarios sin modificar
 ([third_party/classic](third_party/classic/README.md)) y `gugolpi classic` comprueba que están
-intactos. Lanzarlos desde GugolPi (sólo Windows x86) está pendiente.
+intactos. En Windows los ejecuta **ocultos**, en un escritorio aparte que no se muestra, y
+devuelve el tiempo que cronometra el propio programa
+([ADR-0010](docs/adr/0010-lanzador-oculto-de-los-binarios-originales.md)):
+
+```bash
+gugolpi classic                              # lista los binarios y comprueba sus hashes
+gugolpi classic superpi --size 1M            # Super PI Mod 1.5 XS, de 16K a 32M
+gugolpi classic wprime --size 1024M          # wPrime 1.55, 32M o 1024M, con todos los hilos
+gugolpi classic wprime --threads 4 --json    # hilos fijados y salida en JSON
+```
+
+Super PI se verifica cotejando los decimales que escribe con la referencia de GugolPi; wPrime,
+con su propio mensaje de éxito y cero errores en todos los hilos. `--show` deja ver la ventana
+y `--timeout` cambia el límite de espera (dos horas).
 
 El **modo nativo experimental** son núcleos en C++ que buscan parecerse a los originales
 ([native](native/README.md)): Pi sobre las rutinas de Takuya Ooura y wPrime. Tampoco dan el

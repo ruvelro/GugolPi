@@ -32,6 +32,11 @@ const PI_SIZES: [&str; 12] = [
 /// Tamaños de Pi de la auditoría rápida.
 const PI_SIZES_QUICK: [&str; 3] = ["16K", "256K", "1M"];
 
+/// Motor de los núcleos nativos experimentales.
+const NATIVE: &str = "nativo";
+/// Motor de los binarios originales.
+const CLASSIC: &str = "clásico";
+
 /// Opciones de la auditoría.
 #[derive(Debug, Default)]
 // Son interruptores de línea de órdenes independientes.
@@ -57,6 +62,8 @@ struct Plan {
     args: Vec<String>,
     /// Necesita `gugolpi-native` compilado.
     native: bool,
+    /// Ejecuta un binario original: sólo en Windows.
+    classic: bool,
 }
 
 fn plan(id: &str, label: &str, engine: &'static str, args: &[&str]) -> Plan {
@@ -65,11 +72,13 @@ fn plan(id: &str, label: &str, engine: &'static str, args: &[&str]) -> Plan {
         label: label.to_owned(),
         engine,
         args: args.iter().map(|&arg| arg.to_owned()).collect(),
-        native: engine == "nativo",
+        native: engine == NATIVE,
+        classic: engine == CLASSIC,
     }
 }
 
-/// Batería de benchmarks: cada módulo oficial y cada núcleo nativo en sus tamaños.
+/// Batería de benchmarks: cada módulo oficial, cada núcleo nativo y cada binario original en
+/// sus tamaños.
 fn plans(quick: bool) -> Vec<Plan> {
     let pi_sizes: &[&str] = if quick { &PI_SIZES_QUICK } else { &PI_SIZES };
     let mut all = Vec::new();
@@ -132,33 +141,50 @@ fn plans(quick: bool) -> Vec<Plan> {
             &["zeta", "--size", "10G", "--mode", "multi"],
         ));
     }
+    all.extend(replica_plans("native", NATIVE, "Pi", "pi", pi_sizes, quick));
+    all.extend(replica_plans(
+        "classic", CLASSIC, "Super PI", "superpi", pi_sizes, quick,
+    ));
+    all
+}
+
+/// Los planes de un modo que replica a los originales (nativo o clásico): el test de pi en
+/// los mismos tamaños que Pi y wPrime 32M con un hilo y con todos; 1024M sólo en la completa.
+fn replica_plans(
+    command: &str,
+    mode: &'static str,
+    pi_label: &str,
+    pi_test: &str,
+    pi_sizes: &[&str],
+    quick: bool,
+) -> Vec<Plan> {
+    let mut all = Vec::new();
     for size in pi_sizes {
-        let id = format!("native-pi-{}", size.to_lowercase());
         all.push(plan(
-            &id,
-            &format!("Pi {size}"),
-            "nativo",
-            &["native", "pi", "--size", size],
+            &format!("{command}-{pi_test}-{}", size.to_lowercase()),
+            &format!("{pi_label} {size}"),
+            mode,
+            &[command, pi_test, "--size", size],
         ));
     }
     all.push(plan(
-        "native-wprime-32m-1t",
+        &format!("{command}-wprime-32m-1t"),
         "wPrime 32M 1 hilo",
-        "nativo",
-        &["native", "wprime", "--size", "32M", "--threads", "1"],
+        mode,
+        &[command, "wprime", "--size", "32M", "--threads", "1"],
     ));
     all.push(plan(
-        "native-wprime-32m",
+        &format!("{command}-wprime-32m"),
         "wPrime 32M multi",
-        "nativo",
-        &["native", "wprime", "--size", "32M"],
+        mode,
+        &[command, "wprime", "--size", "32M"],
     ));
     if !quick {
         all.push(plan(
-            "native-wprime-1024m",
+            &format!("{command}-wprime-1024m"),
             "wPrime 1024M multi",
-            "nativo",
-            &["native", "wprime", "--size", "1024M"],
+            mode,
+            &[command, "wprime", "--size", "1024M"],
         ));
     }
     all
@@ -315,6 +341,10 @@ fn benchmarks(
         if plan.native && !has_native {
             let reason = "gugolpi-native no está compilado";
             runner.skip(&plan.id, &title, Kind::Run, reason);
+            continue;
+        }
+        if plan.classic && !cfg!(windows) {
+            runner.skip(&plan.id, &title, Kind::Run, "sólo en Windows");
             continue;
         }
         let mut run = Command::new(gugolpi);

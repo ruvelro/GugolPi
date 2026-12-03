@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, bail};
-use gugolpi_core::result::sha256_hex;
+use gugolpi_core::pi_prefix::{self, PrefixCheck};
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{GlobalArgs, NativeArgs, NativeTest};
@@ -24,9 +24,6 @@ const HELPER: &str = if cfg!(windows) {
 
 /// Variable de entorno con la ruta de `gugolpi-native`.
 const HELPER_ENV: &str = "GUGOLPI_NATIVE";
-
-/// Referencia de dígitos del núcleo nativo de Pi (`tools/gen_native_pi_reference.py`).
-const PI_REFERENCE: &str = include_str!("../../data/native_pi_reference.json");
 
 /// Tiempo de una iteración del AGM.
 #[derive(Debug, Deserialize, Serialize)]
@@ -91,46 +88,23 @@ impl Verification {
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct PiReference {
-    sizes: Vec<PiReferenceEntry>,
-}
-
-#[derive(Debug, Deserialize)]
-struct PiReferenceEntry {
-    digits: u64,
-    checked_digits: usize,
-    sha256: String,
-}
-
 /// Coteja los decimales que escribió el núcleo nativo (`3.` y los dígitos) con la referencia.
 /// Los últimos decimales no entran: el núcleo trabaja sin cifras de guarda.
-fn verify_pi_digits(text: &str, digits: u64) -> anyhow::Result<Verification> {
-    let reference: PiReference =
-        serde_json::from_str(PI_REFERENCE).context("referencia de Pi nativo ilegible")?;
-    let Some(entry) = reference.sizes.iter().find(|e| e.digits == digits) else {
-        debug!("sin referencia para {digits} dígitos");
-        return Ok(Verification::Unverified);
-    };
-    let decimals = text.trim_end().strip_prefix("3.");
+fn verify_pi_digits(text: &str, digits: u64) -> Verification {
+    let decimals = text.trim_end().strip_prefix("3.").unwrap_or("");
     debug!(
-        "cotejo de Pi: {} decimales leídos, se comprueban {} · empieza por {:?} · acaba en {:?}",
-        decimals.map_or(0, str::len),
-        entry.checked_digits,
-        decimals.and_then(|d| d.get(..32)),
-        decimals.and_then(|d| d.get(d.len().saturating_sub(32)..))
+        "cotejo de Pi: {} decimales leídos · empieza por {:?} · acaba en {:?}",
+        decimals.len(),
+        decimals.get(..32),
+        decimals.get(decimals.len().saturating_sub(32)..)
     );
-    let Some(prefix) = decimals.and_then(|d| d.get(..entry.checked_digits)) else {
-        debug!("el fichero de dígitos no tiene la forma «3.» y decimales suficientes");
-        return Ok(Verification::Failed);
-    };
-    let found = sha256_hex(prefix.as_bytes());
-    debug!("sha256 esperado {} · obtenido {found}", entry.sha256);
-    Ok(if found == entry.sha256 {
-        Verification::Passed
-    } else {
-        Verification::Failed
-    })
+    let check = pi_prefix::check(decimals, digits);
+    debug!("resultado del cotejo: {check:?}");
+    match check {
+        PrefixCheck::Match => Verification::Passed,
+        PrefixCheck::NoReference => Verification::Unverified,
+        PrefixCheck::Mismatch { .. } | PrefixCheck::TooShort { .. } => Verification::Failed,
+    }
 }
 
 /// Busca `gugolpi-native`: ruta explícita, variable de entorno, junto al ejecutable y, por
@@ -225,7 +199,7 @@ pub fn run(global: &GlobalArgs, args: &NativeArgs) -> anyhow::Result<ExitCode> {
             let outcome = outcome?;
             let text =
                 text.with_context(|| format!("no se pudo leer {}", digits_path.display()))?;
-            let verification = verify_pi_digits(&text, outcome.digits.unwrap_or(0))?;
+            let verification = verify_pi_digits(&text, outcome.digits.unwrap_or(0));
             (outcome, verification)
         }
         NativeTest::Wprime => {
@@ -285,30 +259,9 @@ mod tests {
     fn pi_digits_are_checked_against_the_reference_prefix() {
         // 16K: los 100 primeros decimales conocidos no bastan, así que sólo se prueban los
         // caminos de fallo y de tamaño sin referencia.
-        assert_eq!(
-            verify_pi_digits("3.1415", 12_345).expect("verify"),
-            Verification::Unverified
-        );
-        assert_eq!(
-            verify_pi_digits("3.1415", 16_384).expect("verify"),
-            Verification::Failed
-        );
+        assert_eq!(verify_pi_digits("3.1415", 12_345), Verification::Unverified);
+        assert_eq!(verify_pi_digits("3.1415", 16_384), Verification::Failed);
         let wrong = format!("3.{}", "1".repeat(16_384));
-        assert_eq!(
-            verify_pi_digits(&wrong, 16_384).expect("verify"),
-            Verification::Failed
-        );
-    }
-
-    #[test]
-    fn reference_covers_every_classic_size() {
-        let reference: PiReference = serde_json::from_str(PI_REFERENCE).expect("json");
-        assert_eq!(reference.sizes.len(), 12);
-        assert!(
-            reference
-                .sizes
-                .iter()
-                .all(|e| e.checked_digits as u64 + 16 == e.digits && e.sha256.len() == 64)
-        );
+        assert_eq!(verify_pi_digits(&wrong, 16_384), Verification::Failed);
     }
 }

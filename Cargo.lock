@@ -1686,12 +1686,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gugolpi-classic"
+version = "0.1.0"
+dependencies = [
+ "gugolpi-core",
+ "serde",
+ "thiserror 2.0.21",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "gugolpi-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
  "clap",
+ "gugolpi-classic",
  "gugolpi-core",
  "predicates",
  "serde",

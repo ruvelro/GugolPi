@@ -3,7 +3,7 @@
 //! El modo clásico no reimplementa nada: ejecuta los programas originales (Super PI Mod 1.5 XS,
 //! wPrime 1.55) para que la cifra sea la suya, no una aproximación (ADR-0009). Este módulo sólo
 //! sabe qué binarios son, de dónde salieron y cómo comprobar que no se han alterado; lanzarlos
-//! es trabajo de una capa específica de Windows.
+//! es trabajo del crate `gugolpi-classic` (ADR-0010).
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -59,24 +59,26 @@ impl ClassicProgram {
     /// Comprueba que el ejecutable existe en `root` y es byte a byte el original.
     pub fn check(&self, root: &Path) -> Result<BinaryStatus> {
         let path = self.executable_path(root);
-        let bytes = match std::fs::read(&path) {
-            Ok(bytes) => bytes,
+        match std::fs::read(&path) {
+            Ok(bytes) => Ok(self.check_bytes(&bytes)),
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(BinaryStatus::Missing);
+                Ok(BinaryStatus::Missing)
             }
-            Err(source) => {
-                return Err(Error::Io {
-                    path: path.display().to_string(),
-                    source,
-                });
-            }
-        };
-        let found = sha256_hex(&bytes);
-        Ok(if found == self.sha256 {
+            Err(source) => Err(Error::Io {
+                path: path.display().to_string(),
+                source,
+            }),
+        }
+    }
+
+    /// Comprueba que `bytes` es byte a byte el ejecutable original.
+    pub fn check_bytes(&self, bytes: &[u8]) -> BinaryStatus {
+        let found = sha256_hex(bytes);
+        if found == self.sha256 {
             BinaryStatus::Intact
         } else {
             BinaryStatus::Modified { found }
-        })
+        }
     }
 }
 

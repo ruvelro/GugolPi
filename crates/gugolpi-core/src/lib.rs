@@ -27,6 +27,7 @@ pub mod classic;
 pub mod config;
 pub mod error;
 pub mod pi;
+pub mod pi_prefix;
 pub mod progress;
 pub mod radical;
 pub mod result;

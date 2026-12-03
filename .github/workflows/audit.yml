@@ -1,8 +1,8 @@
 name: Auditoría
 
 # Ejecuta la auditoría rápida (cargo xtask audit --quick) en los tres sistemas y guarda el
-# paquete de resultados como artefacto. En Windows explora además las ventanas de los binarios
-# originales del modo clásico.
+# paquete de resultados como artefacto. En Windows ejecuta además los binarios originales del
+# modo clásico, ocultos, y vuelca sus ventanas.
 on:
   push:
     branches: [main]

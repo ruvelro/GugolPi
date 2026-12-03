@@ -1,7 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["crates/gugolpi-core", "crates/gugolpi-cli", "apps/gugolpi-gui/src-tauri", "xtask"]
-default-members = ["crates/gugolpi-core", "crates/gugolpi-cli"]
+members = [
+  "crates/gugolpi-core",
+  "crates/gugolpi-classic",
+  "crates/gugolpi-cli",
+  "apps/gugolpi-gui/src-tauri",
+  "xtask",
+]
+default-members = ["crates/gugolpi-core", "crates/gugolpi-classic", "crates/gugolpi-cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +20,7 @@ readme = "README.md"
 
 [workspace.dependencies]
 gugolpi-core = { path = "crates/gugolpi-core", version = "0.1.0" }
+gugolpi-classic = { path = "crates/gugolpi-classic", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"
@@ -30,11 +37,13 @@ toml = "0.9"
 proptest = "1"
 num-bigint = "0.5"
 criterion = { version = "0.8", default-features = false }
+windows-sys = "0.61"
 tauri = "2.13"
 tauri-build = "2.8"
 tauri-plugin-opener = "2.7"
 
-# Lints compartidos: sin pánicos posibles en biblioteca, sin `unsafe` salvo en el módulo simd.
+# Lints compartidos: sin pánicos posibles en biblioteca, sin `unsafe` salvo en el módulo simd y
+# en `gugolpi-classic::win` (API de Win32, ADR-0010).
 [workspace.lints.rust]
 unsafe_code = "deny"
 missing_docs = "warn"

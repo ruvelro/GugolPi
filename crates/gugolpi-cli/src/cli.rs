@@ -54,8 +54,8 @@ pub enum Command {
     Sysinfo(SysinfoArgs),
     /// Compara ficheros de resultado.
     Compare(CompareArgs),
-    /// Modo clásico: los binarios originales (Super PI Mod 1.5 XS, wPrime 1.55) incluidos en
-    /// el repositorio y si están intactos.
+    /// Modo clásico: ejecuta ocultos los binarios originales (Super PI Mod 1.5 XS, wPrime 1.55)
+    /// y da la cifra que ellos mismos calculan. Sin programa, los lista y comprueba sus hashes.
     Classic(ClassicArgs),
     /// Modo nativo experimental: núcleos en C++ que buscan parecerse a los originales. No
     /// puntúa ni se mezcla con los módulos Pi, Radical y Zeta.
@@ -187,10 +187,40 @@ pub struct CompareArgs {
 /// Argumentos de `gugolpi classic`.
 #[derive(Debug, Args)]
 pub struct ClassicArgs {
+    /// Programa original a ejecutar. Sin indicar, lista los incluidos y comprueba sus hashes.
+    #[arg(value_enum)]
+    pub program: Option<ClassicTest>,
+
+    /// Test, con el nombre del original (Super PI: `16K`…`32M`; wPrime: `32M`, `1024M`). Sin
+    /// indicar, el de referencia de cada uno: Super PI 1M y wPrime 32M.
+    #[arg(long, requires = "program")]
+    pub size: Option<String>,
+
+    /// Hilos de wPrime; sin indicar, tantos como CPU lógicas. Super PI es de un solo hilo.
+    #[arg(long, requires = "program", value_parser = clap::value_parser!(u32).range(1..=4096))]
+    pub threads: Option<u32>,
+
+    /// Muestra la ventana del programa. Por defecto corre en un escritorio aparte que no se ve.
+    #[arg(long, requires = "program")]
+    pub show: bool,
+
+    /// Segundos máximos que se espera al cálculo.
+    #[arg(long, requires = "program", value_name = "SEGUNDOS", default_value_t = gugolpi_classic::DEFAULT_TIMEOUT.as_secs())]
+    pub timeout: u64,
+
     /// Directorio de los binarios originales. Por defecto, `third_party/classic` en el
     /// directorio actual o `classic` junto al ejecutable.
     #[arg(long, value_name = "DIR")]
     pub dir: Option<PathBuf>,
+}
+
+/// Programas originales del modo clásico.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum ClassicTest {
+    /// Super PI Mod 1.5 XS.
+    Superpi,
+    /// wPrime 1.55.
+    Wprime,
 }
 
 /// Argumentos de `gugolpi native`.
