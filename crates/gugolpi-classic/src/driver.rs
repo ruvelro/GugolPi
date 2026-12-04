@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use gugolpi_core::CancelToken;
 use gugolpi_core::classic::{BinaryStatus, HostSupport};
 use gugolpi_core::pi_prefix::{self, PrefixCheck};
 
@@ -68,9 +69,25 @@ fn io_error(path: &Path, source: std::io::Error) -> Error {
     }
 }
 
-/// Espera a que `probe` devuelva algo, a que el proceso termine o a que venza el plazo.
+/// El programa en marcha y la señal con la que se puede cancelar. Al soltarlo, el proceso se
+/// termina.
+struct Running<'a> {
+    process: Process,
+    cancel: &'a CancelToken,
+}
+
+impl std::ops::Deref for Running<'_> {
+    type Target = Process;
+
+    fn deref(&self) -> &Process {
+        &self.process
+    }
+}
+
+/// Espera a que `probe` devuelva algo, a que se cancele, a que el proceso termine o a que
+/// venza el plazo.
 fn wait_for<T>(
-    process: &Process,
+    process: &Running<'_>,
     what: &'static str,
     timeout: Duration,
     poll: Duration,
@@ -80,6 +97,9 @@ fn wait_for<T>(
     loop {
         if let Some(value) = probe()? {
             return Ok(value);
+        }
+        if process.cancel.is_cancelled() {
+            return Err(Error::Cancelled);
         }
         if let Some(code) = process.exit_code() {
             return Err(Error::Exited { what, code });
@@ -205,7 +225,7 @@ fn press(dialog: Window, button: Window) -> Result<()> {
 }
 
 /// Espera el diálogo de Super PI con ese título.
-fn superpi_dialog(process: &Process, title: &'static str) -> Result<Window> {
+fn superpi_dialog(process: &Running<'_>, title: &'static str) -> Result<Window> {
     wait_for(process, title, STEP_TIMEOUT, STEP_POLL, || {
         Ok(dialogs(process.pid())
             .into_iter()
@@ -215,7 +235,7 @@ fn superpi_dialog(process: &Process, title: &'static str) -> Result<Window> {
 
 /// Pide a Super PI el test de la posición `index` de su lista y arranca el cálculo: menú
 /// «Calculate», diálogo «Setting» con la lista de tamaños y aviso «Start».
-fn superpi_start(process: &Process, size: &str, index: usize, trace: Trace<'_>) -> Result<()> {
+fn superpi_start(process: &Running<'_>, size: &str, index: usize, trace: Trace<'_>) -> Result<()> {
     let pid = process.pid();
     let main = wait_for(
         process,
@@ -283,7 +303,10 @@ fn superpi(
             available: program.tests.join(", "),
         })?;
 
-    let process = Process::spawn(exe, work, desktop, &[])?;
+    let process = Running {
+        process: Process::spawn(exe, work, desktop, &[])?,
+        cancel: request.cancel,
+    };
     let pid = process.pid();
     trace(&format!("proceso {pid} lanzado"));
     superpi_start(&process, request.test, index, trace)?;
@@ -427,7 +450,7 @@ impl ConsoleEcho {
 /// Lanza el test `order` en la consola de wPrime y espera a que escriba su tiempo. Devuelve lo
 /// que la consola dice desde esa orden.
 fn wprime_test(
-    process: &Process,
+    process: &Running<'_>,
     (input, output): (Window, Window),
     order: &str,
     timeout: Duration,
@@ -486,7 +509,10 @@ fn wprime(
 
     // El manifiesto de wPrime pide permisos de administrador sólo para instalar CPU-Z; con
     // RunAsInvoker arranca con los permisos de quien lo lanza y no salta el aviso de UAC.
-    let process = Process::spawn(exe, work, desktop, &[("__COMPAT_LAYER", "RunAsInvoker")])?;
+    let process = Running {
+        process: Process::spawn(exe, work, desktop, &[("__COMPAT_LAYER", "RunAsInvoker")])?,
+        cancel: request.cancel,
+    };
     let pid = process.pid();
     trace(&format!("proceso {pid} lanzado"));
     let (input, output) = wait_for(

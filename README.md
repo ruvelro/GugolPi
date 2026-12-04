@@ -24,8 +24,12 @@ verificados. Falta la tabla de correlación con los originales y la publicación
 
 `apps/gugolpi-gui` es una app de escritorio (Tauri 2) sobre el mismo núcleo: vistas Ejecutar
 (módulo, tamaño, modo, hilos, repeticiones, barrido de escalado, progreso en vivo con los loops
-de Pi), Suites, Historial (los mismos JSON que escribe la CLI, con comprobación de integridad)
-y Sistema. Los resultados se guardan en el directorio de datos de la aplicación.
+de Pi), Suites, Clásico, Historial (los mismos JSON que escribe la CLI, con comprobación de
+integridad) y Sistema. Los resultados se guardan en el directorio de datos de la aplicación.
+
+La vista Clásico lanza Super PI Mod 1.5 XS y wPrime 1.55 originales, ocultos, y muestra su
+tiempo, su traza y la verificación. Sólo funciona en Windows: el instalador de Windows lleva los
+binarios como recurso. Esos resultados no se guardan en el historial.
 
 Instaladores: cada push a `main` genera en la acción **GUI** de GitHub Actions un artefacto por
 sistema: `gugolpi-gui-windows-latest` (instalador NSIS `.exe`, `.msi` y el ejecutable suelto),

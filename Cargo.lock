@@ -1732,6 +1732,7 @@ dependencies = [
 name = "gugolpi-gui"
 version = "0.1.0"
 dependencies = [
+ "gugolpi-classic",
  "gugolpi-core",
  "serde",
  "serde_json",

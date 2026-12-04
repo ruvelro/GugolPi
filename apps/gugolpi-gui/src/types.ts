@@ -159,3 +159,68 @@ export interface HistoryEntry {
   result: RunResult;
   intact: boolean;
 }
+
+// Modo clásico: los binarios originales (gugolpi-classic).
+
+export type HostSupport = "native" | "emulated" | "unsupported";
+
+export interface ClassicProgramInfo {
+  id: string;
+  name: string;
+  version: string;
+  tests: string[];
+  default_test: string;
+  threaded: boolean;
+  status: "intact" | "missing" | "modified";
+}
+
+export interface ClassicCatalog {
+  host_support: HostSupport;
+  programs: ClassicProgramInfo[];
+}
+
+export interface ClassicRequest {
+  program: string;
+  test: string;
+  threads: number | null;
+  show: boolean;
+}
+
+export interface ClassicLoop {
+  index: number;
+  cumulative_seconds: number;
+}
+
+export interface ClassicRun {
+  program: string;
+  name: string;
+  version: string;
+  test: string;
+  seconds: number;
+  time_text: string;
+  threads: number;
+  loops?: ClassicLoop[];
+  checksum?: string;
+  errors?: number;
+  verification: "passed" | "failed" | "unverified";
+  verification_detail: string;
+  hidden: boolean;
+  host_support: HostSupport;
+  sha256: string;
+  launcher_seconds: number;
+}
+
+export interface ClassicStarted {
+  program: string;
+  name: string;
+  test: string;
+}
+
+export interface ClassicTrace {
+  line: string;
+}
+
+export type ClassicFinished =
+  | { outcome: "done"; result: ClassicRun }
+  | { outcome: "cancelled" }
+  | { outcome: "failed"; message: string };

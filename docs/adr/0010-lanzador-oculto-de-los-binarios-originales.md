@@ -64,5 +64,8 @@ El resultado es un `ClassicRun`, no un `RunResult`: no lleva `score_version` ni 
   lanzador lo dirá con un error o agotará la espera de arranque.
 - Leer la memoria de otro proceso y crear escritorios puede llamar la atención de un
   antivirus. El proceso leído es siempre el hijo que se acaba de lanzar.
-- La GUI todavía no ofrece el modo clásico; la API del crate (`Request`, `run`) está pensada
-  para que lo use sin cambios.
+- La CLI y la GUI usan la misma API (`Request`, `run`). La petición lleva un `CancelToken`:
+  al cancelarla se termina el programa. En la GUI comparte la reserva de ejecución con los
+  módulos de GugolPi, así que nunca coinciden dos benchmarks.
+- Los binarios viajan en el instalador de Windows como recurso de la aplicación
+  (`tauri.windows.conf.json`); los de macOS y Linux no los llevan.

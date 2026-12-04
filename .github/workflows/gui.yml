@@ -6,6 +6,7 @@ on:
     paths:
       - "apps/gugolpi-gui/**"
       - "crates/**"
+      - "third_party/classic/**"
       - "Cargo.*"
       - ".github/workflows/gui.yml"
   pull_request:
@@ -56,6 +57,12 @@ jobs:
       - name: Compilar y empaquetar
         working-directory: apps/gugolpi-gui
         run: npm run tauri -- build --ci
+      - name: Los binarios originales van como recurso (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          test -f target/release/classic/superpi-mod-1.5-xs/super_pi_mod.exe
+          test -f target/release/classic/wprime-1.55/wPrime.exe
       - name: Publicar instaladores
         uses: actions/upload-artifact@v4
         with:

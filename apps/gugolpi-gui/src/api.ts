@@ -5,6 +5,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   Catalog,
+  ClassicCatalog,
+  ClassicRequest,
+  ClassicRun,
   HistoryEntry,
   RunRequest,
   RunResult,
@@ -110,6 +113,52 @@ async function mockSession(jobs: { label: string; module: string; size: string; 
   bus.emit("session-finished", { cancelled: mockCancelled });
 }
 
+// En el navegador el modo clásico se simula como si fuera Windows, para poder ver la vista.
+const mockClassic: ClassicCatalog = {
+  host_support: "native",
+  programs: [
+    { id: "superpi", name: "Super PI Mod", version: "1.5 XS", tests: ["16K", "32K", "64K", "128K", "256K", "512K", "1M", "2M", "4M", "8M", "16M", "32M"], default_test: "1M", threaded: false, status: "intact" },
+    { id: "wprime", name: "wPrime", version: "1.55", tests: ["32M", "1024M"], default_test: "32M", threaded: true, status: "intact" },
+  ],
+};
+
+async function mockClassicRun(request: ClassicRequest) {
+  const program = mockClassic.programs.find((p) => p.id === request.program) ?? mockClassic.programs[0];
+  const isPi = program.id === "superpi";
+  const threads = request.threads ?? mockSystem.system.logical_cpus;
+  mockCancelled = false;
+  bus.emit("classic-started", { program: program.id, name: `${program.name} ${program.version}`, test: request.test });
+  const lines = [request.show ? "ventana visible en el escritorio del usuario" : "escritorio oculto «simulado»", "proceso 1234 lanzado", isPi ? `tamaño «${request.test}» elegido` : `wPrime> Thread count set to ${threads}`, "cálculo en marcha"];
+  for (const line of lines) {
+    await new Promise((r) => setTimeout(r, 300));
+    if (mockCancelled) {
+      bus.emit("classic-finished", { outcome: "cancelled" });
+      return;
+    }
+    bus.emit("classic-trace", { line });
+  }
+  const seconds = 5 + Math.random() * 5;
+  const result: ClassicRun = {
+    program: program.id,
+    name: program.name,
+    version: program.version,
+    test: request.test,
+    seconds,
+    time_text: isPi ? `0h 00m ${seconds.toFixed(3).padStart(6, "0")}s` : `${seconds.toFixed(3)} seconds`,
+    threads: isPi ? 1 : threads,
+    loops: isPi ? Array.from({ length: 20 }, (_, i) => ({ index: i, cumulative_seconds: (seconds / 21) * (i + 1) })) : undefined,
+    checksum: isPi ? "F22CEE6C" : undefined,
+    errors: isPi ? undefined : 0,
+    verification: "passed",
+    verification_detail: isPi ? "los decimales de pi_data.txt coinciden con la referencia (simulado)" : `wPrime terminó el test con sus ${threads} hilos sin errores (simulado)`,
+    hidden: !request.show,
+    host_support: "native",
+    sha256: "simulado",
+    launcher_seconds: 1.2,
+  };
+  bus.emit("classic-finished", { outcome: "done", result });
+}
+
 const mockCommands: Record<string, (args?: Record<string, unknown>) => unknown> = {
   system_summary: () => mockSystem,
   catalog: () => mockCatalog,
@@ -144,6 +193,11 @@ const mockCommands: Record<string, (args?: Record<string, unknown>) => unknown> 
     return null;
   },
   open_results_dir: () => null,
+  classic_catalog: () => mockClassic,
+  start_classic: (args) => {
+    void mockClassicRun(args?.request as ClassicRequest);
+    return null;
+  },
 };
 
 export async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -167,4 +221,6 @@ export const api = {
   history: () => call<HistoryEntry[]>("history"),
   deleteHistoryEntry: (path: string) => call<void>("delete_history_entry", { path }),
   openResultsDir: () => call<void>("open_results_dir"),
+  classicCatalog: () => call<ClassicCatalog>("classic_catalog"),
+  startClassic: (request: ClassicRequest) => call<void>("start_classic", { request }),
 };

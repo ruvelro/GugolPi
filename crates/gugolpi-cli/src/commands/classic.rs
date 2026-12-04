@@ -81,6 +81,7 @@ fn execute(
         threads: args.threads,
         show: args.show,
         timeout: Duration::from_secs(args.timeout),
+        cancel: &gugolpi_core::CancelToken::new(),
     };
     debug!(
         "modo clásico: {} · test {} · hilos {:?} · visible {} · límite {} s · binarios en {}",

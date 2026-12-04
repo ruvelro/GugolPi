@@ -29,6 +29,7 @@ mod win;
 use std::path::Path;
 use std::time::Duration;
 
+use gugolpi_core::CancelToken;
 use gugolpi_core::classic::ClassicProgram;
 
 pub use report::{ClassicLoop, ClassicRun, Verification};
@@ -57,6 +58,9 @@ pub struct Request<'a> {
     pub show: bool,
     /// Tiempo máximo del cálculo.
     pub timeout: Duration,
+    /// Señal para cancelar: al activarla se termina el programa y [`run`] devuelve
+    /// [`Error::Cancelled`].
+    pub cancel: &'a CancelToken,
 }
 
 /// Error del modo clásico.
@@ -122,6 +126,10 @@ pub enum Error {
         /// Segundos de espera.
         seconds: u64,
     },
+
+    /// Se canceló con la señal de la petición.
+    #[error("ejecución cancelada")]
+    Cancelled,
 
     /// El programa terminó antes de dar el resultado.
     #[error("el programa terminó con el código {code} mientras se esperaba {what}")]
@@ -210,7 +218,11 @@ mod tests {
     use super::*;
     use gugolpi_core::classic;
 
-    fn request<'a>(program: &'a ClassicProgram, test: &'a str) -> Request<'a> {
+    fn request<'a>(
+        program: &'a ClassicProgram,
+        test: &'a str,
+        cancel: &'a CancelToken,
+    ) -> Request<'a> {
         Request {
             program,
             dir: Path::new("no-existe"),
@@ -218,6 +230,7 @@ mod tests {
             threads: None,
             show: false,
             timeout: DEFAULT_TIMEOUT,
+            cancel,
         }
     }
 
@@ -225,6 +238,8 @@ mod tests {
     fn requests_are_validated_before_launching() {
         let superpi = classic::program(SUPERPI).expect("superpi");
         let wprime = classic::program(WPRIME).expect("wprime");
+        let cancel = CancelToken::new();
+        let request = |program, test| request(program, test, &cancel);
         assert!(matches!(
             validate(&request(superpi, "3M")),
             Err(Error::UnknownTest { .. })
@@ -244,7 +259,8 @@ mod tests {
     #[test]
     fn other_systems_report_unsupported() {
         let superpi = classic::program(SUPERPI).expect("superpi");
-        let result = run(&request(superpi, "1M"), &mut |_| {});
+        let cancel = CancelToken::new();
+        let result = run(&request(superpi, "1M", &cancel), &mut |_| {});
         assert!(matches!(result, Err(Error::Unsupported)));
     }
 }

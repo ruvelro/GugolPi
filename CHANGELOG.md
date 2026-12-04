@@ -19,6 +19,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/). Versionado se
   las iteraciones y el checksum de Super PI. Verificación: decimales de `pi_data.txt` contra la
   referencia, o éxito y cero errores en wPrime. Opciones `--show`, `--timeout`, `--json`. Crate
   nuevo `gugolpi-classic` (ADR-0010); la auditoría los ejecuta en Windows.
+- Vista «Clásico» en la GUI: lanza los originales ocultos, con traza en vivo, cancelación y
+  tarjeta de resultado. El instalador de Windows incluye los binarios como recurso.
+- `gugolpi_classic::Request` lleva un `CancelToken` para cancelar un run clásico.
 - `gugolpi_core::pi_prefix`: referencia SHA-256 de los decimales de pi sin los 16 últimos,
   compartida por el modo nativo y el clásico.
 - Auditoría automatizada: `./audit.sh` / `audit.cmd` (`cargo xtask audit`) comprueba formato,

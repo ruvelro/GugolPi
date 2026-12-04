@@ -2,11 +2,13 @@
 //!
 //! Capa fina sobre `gugolpi-core`: los comandos exponen la ficha del sistema, el catálogo de
 //! módulos y suites, lanzan sesiones de ejecución que emiten eventos de progreso y gestionan el
-//! historial de resultados (los mismos JSON que escribe la CLI).
+//! historial de resultados (los mismos JSON que escribe la CLI). El modo clásico (`classic`)
+//! lanza los binarios originales con `gugolpi-classic`.
 
 #![allow(clippy::print_stderr)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+mod classic;
 mod commands;
 mod history;
 mod session;
@@ -35,6 +37,8 @@ pub fn run() {
             commands::history,
             commands::delete_history_entry,
             commands::open_results_dir,
+            classic::classic_catalog,
+            classic::start_classic,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = outcome {
